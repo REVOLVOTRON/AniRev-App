@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 <img src="assets/icon-512.png" alt="AniRev Logo" width="112" height="112" />
 
@@ -16,8 +16,8 @@
   <a href="https://github.com/REVOLVOTRON/AniRev-App/actions">
     <img src="https://img.shields.io/github/actions/workflow/status/REVOLVOTRON/AniRev-App/release-clients.yml?style=for-the-badge&label=Build" alt="Build Status" />
   </a>
-  <a href="https://anirev.el-revolv.bond">
-    <img src="https://img.shields.io/badge/Web%20App-anirev.el--revolv.bond-E53935?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web App" />
+  <a href="https://anirev.online">
+    <img src="https://img.shields.io/badge/Web%20App-anirev.online-E53935?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Web App" />
   </a>
 </p>
 
@@ -31,7 +31,7 @@
   <img src="https://img.shields.io/badge/WebGPU-Anime4K%204K%2F8K-10B981?style=flat-square" alt="WebGPU Anime4K" />
 </p>
 
-[Скачать приложение](#-скачать) · [Возможности](#-возможности) · [Скриншоты](#-скриншоты) · [Открыть веб-версию](https://anirev.el-revolv.bond)
+[Скачать приложение](#-скачать) · [Возможности](#-возможности) · [Скриншоты](#-скриншоты) · [Открыть веб-версию](https://anirev.online)
 
 </div>
 
@@ -43,6 +43,7 @@
 - **🧲 Встроенный Rust BitTorrent-стример (`librqbit`)** — мгновенный P2P-стриминг **1080p BDRip / 4K HDR / Multi-Audio** раздач прямо в плеере без установки сторонних торрент-клиентов и без нагрузки на сервер.
 - **🎙️ Десятки озвучек и субтитров** — AniLibria `1080p HLS`, AnimeVost, Kodik, VidNest `1080p EN/JP`, онлайн-субтитры с автоопределением сезона и мгновенным автопереводом на русский + точная синхронизация по таймкоду и фразам.
 - **⏭️ Умный плеер AniRev Player** — автопропуск опенингов и эндингов (*AniLibria + AniSkip*), автопереход серий, кинорежим, скриншоты кадра, Picture-in-Picture и горячие клавиши.
+- **Фильтр рекламы Kodik** блокирует известные рекламные запросы внутри нативного клиента. Для просмотра в браузере есть [расширение для Chrome и Edge](https://anirev.online/downloads/anirev-kodik-adblock.zip).
 - **🎮 Discord Rich Presence + Companion RPC** — показывает текущее аниме, серию, студию озвучки и таймер просмотра в профиле Discord (включая синхронизацию, когда вы смотрите с телефона или браузера!).
 - **🍿 Watch Together** — совместный просмотр аниме с друзьями в реальном времени с общим чатом, синхронизацией паузы/перемотки и живыми реакциями.
 - **📚 Манга и Ранобэ** — встроенная читалка манги и новелл с поддержкой локальных загрузок.
@@ -94,7 +95,9 @@
 | **macOS (Apple Silicon & Intel)** | Universal `.dmg` | **[Скачать для macOS](https://github.com/REVOLVOTRON/AniRev-App/releases/latest)** |
 | **Linux (x64)** | `.AppImage` / `.deb` | **[Скачать для Linux](https://github.com/REVOLVOTRON/AniRev-App/releases/latest)** |
 | **Android (ARM64)** | `AniRev-android-arm64.apk` | **[Скачать APK](https://github.com/REVOLVOTRON/AniRev-App/releases/latest/download/AniRev-android-arm64.apk)** |
-| **Браузер (Web / PWA)** | Без установки | **[Открыть anirev.el-revolv.bond](https://anirev.el-revolv.bond)** |
+| **Браузер (Web / PWA)** | Без установки | **[Открыть anirev.online](https://anirev.online)** |
+
+Android требует чистую установку, если подпись APK отличается от подписи установленной версии. Перед переустановкой сохраните нужные локальные данные.
 
 ---
 
@@ -128,9 +131,9 @@ npx @tauri-apps/cli@2 android build --apk --target aarch64
 
 ## 📄 Дисклеймер
 
-**AniRev App** — открытый клиент-оболочка для [anirev.el-revolv.bond](https://anirev.el-revolv.bond). Репозиторий содержит исключительно исходный код нативного клиента (Tauri v2 / Rust) для локального воспроизведения, Discord Rich Presence, P2P-стриминга и автообновлений.
+**AniRev App** — открытый клиент-оболочка для [anirev.online](https://anirev.online). Репозиторий содержит исключительно исходный код нативного клиента (Tauri v2 / Rust) для локального воспроизведения, Discord Rich Presence, P2P-стриминга и автообновлений.
 
 <div align="center">
   <br />
-  <sub>Сделано с ❤️ для любителей аниме · <a href="https://anirev.el-revolv.bond">anirev.el-revolv.bond</a></sub>
+  <sub>Сделано с ❤️ для любителей аниме · <a href="https://anirev.online">anirev.online</a></sub>
 </div>
