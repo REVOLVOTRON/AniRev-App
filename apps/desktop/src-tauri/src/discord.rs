@@ -10,7 +10,7 @@ use std::os::unix::net::UnixStream;
 
 /// Official AniRev Discord Application ID (override via runtime or build-time `DISCORD_CLIENT_ID`).
 const DEFAULT_DISCORD_CLIENT_ID: &str = "1579487101374959687";
-const PUBLIC_BASE_URL: &str = "https://anirev.el-revolv.bond";
+const PUBLIC_BASE_URL: &str = "https://anirev.online";
 const DEFAULT_ICON_URL: &str =
     "https://raw.githubusercontent.com/REVOLVOTRON/AniRev-App/main/assets/icon-512.png";
 const MIN_SAME_ITEM_INTERVAL: Duration = Duration::from_secs(15);
@@ -425,13 +425,28 @@ impl DiscordManager {
         }
         let state_text = truncate_chars(&state_parts.join(" · "), 120);
 
+        let poster_https = input
+            .poster_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| {
+                let lower = u.to_ascii_lowercase();
+                lower.starts_with("https://")
+                    && u.len() <= 256
+                    && !lower.ends_with(".webp")
+                    && !lower.ends_with(".svg")
+                    && !lower.ends_with(".avif")
+            })
+            .map(ToString::to_string);
+
         // Throttle identical activity updates to respect Discord's 15s IPC rate limit.
         let key = format!(
-            "{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}",
             details_text,
             state_text,
             input.is_playing,
-            input.room_code.as_deref().unwrap_or("")
+            input.room_code.as_deref().unwrap_or(""),
+            poster_https.as_deref().unwrap_or("")
         );
         if !force {
             if let (Some(prev_key), Some(prev_at)) = (&self.last_sent_key, self.last_sent_at) {
@@ -440,13 +455,6 @@ impl DiscordManager {
                 }
             }
         }
-
-        let poster_https = input
-            .poster_url
-            .as_deref()
-            .map(str::trim)
-            .filter(|u| u.starts_with("https://") && u.len() <= 256)
-            .map(ToString::to_string);
 
         let timestamps = build_timestamps(input.is_playing, input.current_time, input.duration);
 

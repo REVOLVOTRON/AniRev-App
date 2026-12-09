@@ -5,6 +5,8 @@
   "windows": ["main"],
   "remote": {
     "urls": [
+      "https://anirev.online/*",
+      "https://anirev.online",
       "https://anirev.el-revolv.bond/*",
       "https://anirev.el-revolv.bond",
       "https://anirev.el-revolv.duckdns.org/*",

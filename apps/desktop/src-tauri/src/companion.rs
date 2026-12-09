@@ -11,7 +11,7 @@ use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use url::Url;
 
-const DEFAULT_SERVER_URL: &str = "https://anirev.el-revolv.bond";
+const DEFAULT_SERVER_URL: &str = "https://anirev.online";
 const CONFIG_FILENAME: &str = "companion.json";
 
 pub struct CompanionHandle {
@@ -213,8 +213,11 @@ fn handle_presence_message(raw_text: &str, discord: &Arc<Mutex<DiscordManager>>)
 }
 
 fn normalize_server_url(raw: &str) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if matches!(
+        trimmed,
+        "" | "https://anirev.el-revolv.bond" | "https://anirev.el-revolv.duckdns.org"
+    ) {
         return DEFAULT_SERVER_URL.to_string();
     }
     if trimmed.starts_with("http://")
@@ -222,9 +225,9 @@ fn normalize_server_url(raw: &str) -> String {
         || trimmed.starts_with("ws://")
         || trimmed.starts_with("wss://")
     {
-        trimmed.trim_end_matches('/').to_string()
+        trimmed.to_string()
     } else {
-        format!("https://{}", trimmed.trim_end_matches('/'))
+        format!("https://{trimmed}")
     }
 }
 

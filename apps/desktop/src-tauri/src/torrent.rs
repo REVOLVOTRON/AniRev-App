@@ -9,7 +9,7 @@ use tauri::{AppHandle, Manager};
 use tokio::sync::Mutex;
 
 const CORS_ALLOW_PATTERN: &str =
-    "^https?://(anirev\\.el-revolv\\.bond|anirev\\.el-revolv\\.duckdns\\.org|localhost(:[0-9]+)?|127\\.0\\.0\\.1(:[0-9]+)?|tauri\\.localhost)$";
+    "^https?://(anirev\\.online|anirev\\.el-revolv\\.bond|anirev\\.el-revolv\\.duckdns\\.org|localhost(:[0-9]+)?|127\\.0\\.0\\.1(:[0-9]+)?|tauri\\.localhost)$";
 
 struct RunningEngine {
     api: Api,

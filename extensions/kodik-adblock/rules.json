@@ -4,7 +4,7 @@
     "priority": 1,
     "action": { "type": "block" },
     "condition": {
-      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "topDomains": ["anirev.online", "anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
       "initiatorDomains": ["kodikplayer.com"],
       "requestDomains": [
         "ad.adriver.ru",
@@ -29,7 +29,7 @@
     "priority": 1,
     "action": { "type": "block" },
     "condition": {
-      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "topDomains": ["anirev.online", "anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
       "initiatorDomains": ["kodikplayer.com"],
       "urlFilter": "||mc.yandex.ru/metrika/advert.gif",
       "resourceTypes": ["image", "xmlhttprequest"]
@@ -40,7 +40,7 @@
     "priority": 1,
     "action": { "type": "block" },
     "condition": {
-      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "topDomains": ["anirev.online", "anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
       "initiatorDomains": ["kodikplayer.com"],
       "urlFilter": "||kimberlite.io/rtb/bid/vast/",
       "resourceTypes": ["xmlhttprequest"]
@@ -51,7 +51,7 @@
     "priority": 1,
     "action": { "type": "block" },
     "condition": {
-      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "topDomains": ["anirev.online", "anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
       "initiatorDomains": ["kodikplayer.com"],
       "urlFilter": "||cdn.snsv.ru/vpaid/",
       "resourceTypes": ["script"]
@@ -62,7 +62,7 @@
     "priority": 1,
     "action": { "type": "block" },
     "condition": {
-      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "topDomains": ["anirev.online", "anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
       "initiatorDomains": ["kodikplayer.com"],
       "urlFilter": "||cdn.timing-js-menu.xyz/dist/vpaid/",
       "resourceTypes": ["script"]

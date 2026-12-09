@@ -242,7 +242,7 @@
         <input
           id="serverInput"
           type="url"
-          placeholder="https://anirev.el-revolv.bond"
+          placeholder="https://anirev.online"
           autocomplete="off"
           spellcheck="false"
         />
@@ -265,7 +265,11 @@
 
     <script>
       (function () {
-        const DEFAULT_SERVER_URL = 'https://anirev.el-revolv.bond';
+        const DEFAULT_SERVER_URL = 'https://anirev.online';
+        const PREVIOUS_SERVER_URLS = new Set([
+          'https://anirev.el-revolv.bond',
+          'https://anirev.el-revolv.duckdns.org',
+        ]);
         const STORAGE_KEY = 'anirev_desktop_server_url';
         const PROBE_TIMEOUT_MS = 6000;
 
@@ -299,7 +303,8 @@
         function getSavedUrl() {
           try {
             const saved = localStorage.getItem(STORAGE_KEY);
-            return normalizeUrl(saved) || DEFAULT_SERVER_URL;
+            const url = normalizeUrl(saved);
+            return !url || PREVIOUS_SERVER_URLS.has(url) ? DEFAULT_SERVER_URL : url;
           } catch {
             return DEFAULT_SERVER_URL;
           }
@@ -335,7 +340,7 @@
           const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
           try {
             // no-cors allows reaching the live origin cleanly from tauri://localhost
-            await fetch(url + '/api/v1/health', {
+            await fetch(url + '/health', {
               method: 'GET',
               mode: 'no-cors',
               cache: 'no-store',
