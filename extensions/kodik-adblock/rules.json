@@ -1,0 +1,71 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "initiatorDomains": ["kodikplayer.com"],
+      "requestDomains": [
+        "ad.adriver.ru",
+        "ad.mail.ru",
+        "ad.moe.video",
+        "adfox.ru",
+        "ads.betweendigital.com",
+        "an.yandex.ru",
+        "a.snsv.ru",
+        "doubleclick.net",
+        "exchange.buzzoola.com",
+        "googlesyndication.com",
+        "rtb.moe.video",
+        "vast.ufouxbwn.com",
+        "yandexadexchange.net"
+      ],
+      "resourceTypes": ["sub_frame", "script", "image", "media", "xmlhttprequest", "ping", "other"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "initiatorDomains": ["kodikplayer.com"],
+      "urlFilter": "||mc.yandex.ru/metrika/advert.gif",
+      "resourceTypes": ["image", "xmlhttprequest"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "initiatorDomains": ["kodikplayer.com"],
+      "urlFilter": "||kimberlite.io/rtb/bid/vast/",
+      "resourceTypes": ["xmlhttprequest"]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "initiatorDomains": ["kodikplayer.com"],
+      "urlFilter": "||cdn.snsv.ru/vpaid/",
+      "resourceTypes": ["script"]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "topDomains": ["anirev.el-revolv.bond", "anirev.el-revolv.duckdns.org"],
+      "initiatorDomains": ["kodikplayer.com"],
+      "urlFilter": "||cdn.timing-js-menu.xyz/dist/vpaid/",
+      "resourceTypes": ["script"]
+    }
+  }
+]

@@ -9,7 +9,7 @@ mod discord;
 #[cfg(desktop)]
 mod tray;
 
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use types::{
     ClientTorrentInfo, DesktopStatus, DiscordPresenceInput, TorrentEngineStatus, UpdateCheckResult,
 };
@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(desktop)]
 use std::sync::{Arc, Mutex};
 #[cfg(desktop)]
-use tauri::{Manager, WebviewWindow, WindowEvent};
+use tauri::{WebviewWindow, WindowEvent};
 
 #[cfg(desktop)]
 pub struct DesktopAppState {
@@ -289,32 +289,6 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .setup(|app| {
-            let state = DesktopAppState::new();
-            if let Ok(app_data_dir) = app.path().app_data_dir() {
-                state.companion.init_storage(app_data_dir);
-            }
-            let startup_discord = Arc::clone(&state.discord);
-            app.manage(state);
-
-            // Immediately establish idle Discord Rich Presence on desktop launch
-            // (and retry once after 10s if Discord desktop finishes starting right after AniRev).
-            std::thread::spawn(move || {
-                if let Ok(mut guard) = startup_discord.lock() {
-                    guard.set_idle_presence();
-                }
-                std::thread::sleep(std::time::Duration::from_secs(10));
-                if let Ok(mut guard) = startup_discord.lock() {
-                    guard.set_idle_presence();
-                }
-            });
-
-            if let Err(err) = tray::setup_tray(app) {
-                eprintln!("[anirev] Failed to initialize system tray: {}", err);
-            }
-
-            Ok(())
-        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let app_handle = window.app_handle();
@@ -344,6 +318,53 @@ pub fn run() {
         });
 
     builder
+        .setup(|app| {
+            #[cfg(desktop)]
+            let startup_discord = {
+                let state = DesktopAppState::new();
+                if let Ok(app_data_dir) = app.path().app_data_dir() {
+                    state.companion.init_storage(app_data_dir);
+                }
+                let startup_discord = Arc::clone(&state.discord);
+                app.manage(state);
+                startup_discord
+            };
+
+            let main_window = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .ok_or("missing AniRev main window configuration")?;
+            let kodik_filter = format!(
+                "({})({});",
+                include_str!("kodik_filter.js"),
+                include_str!("../../../../extensions/kodik-adblock/rules.json")
+            );
+            tauri::WebviewWindowBuilder::from_config(app, main_window)?
+                .initialization_script_for_all_frames(kodik_filter)
+                .build()?;
+
+            #[cfg(desktop)]
+            {
+                // Retry the idle presence once in case Discord is still starting.
+                std::thread::spawn(move || {
+                    if let Ok(mut guard) = startup_discord.lock() {
+                        guard.set_idle_presence();
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(10));
+                    if let Ok(mut guard) = startup_discord.lock() {
+                        guard.set_idle_presence();
+                    }
+                });
+
+                if let Err(err) = tray::setup_tray(app) {
+                    eprintln!("[anirev] Failed to initialize system tray: {}", err);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             set_discord_presence,
             clear_discord_presence,
