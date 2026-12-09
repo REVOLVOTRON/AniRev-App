@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AniRev — Запуск</title>
+    <style>
+      :root {
+        --bg: #09090b;
+        --surface: #111114;
+        --surface-elevated: #18181d;
+        --border: rgba(255, 255, 255, 0.08);
+        --border-strong: rgba(255, 255, 255, 0.14);
+        --text: #fafafa;
+        --muted: #a1a1aa;
+        --accent: #e53935;
+        --accent-hover: #f44336;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: radial-gradient(circle at 50% 0%, rgba(229, 57, 53, 0.14), transparent 55%),
+          var(--bg);
+        color: var(--text);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+
+      .shell {
+        width: 100%;
+        max-width: 440px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 32px 28px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+        text-align: center;
+      }
+
+      .logo {
+        width: 64px;
+        height: 64px;
+        margin: 0 auto 18px;
+        border-radius: 16px;
+        background: linear-gradient(145deg, #e53935, #b71c1c);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 34px;
+        font-weight: 800;
+        letter-spacing: -0.04em;
+        color: #fafafa;
+        box-shadow: 0 10px 28px rgba(229, 57, 53, 0.35);
+        user-select: none;
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .subtitle {
+        margin: 0 0 22px;
+        color: var(--muted);
+        font-size: 13.5px;
+        line-height: 1.5;
+      }
+
+      .status-row {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        border-radius: 999px;
+        background: var(--surface-elevated);
+        border: 1px solid var(--border);
+        font-size: 13px;
+        color: var(--text);
+      }
+
+      .spinner {
+        width: 15px;
+        height: 15px;
+        border-radius: 50%;
+        border: 2px solid rgba(255, 255, 255, 0.16);
+        border-top-color: var(--accent);
+        animation: spin 0.8s linear infinite;
+        flex-shrink: 0;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .server-pill {
+        margin-top: 12px;
+        font-size: 12px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+
+      .offline-box {
+        display: none;
+        text-align: left;
+        margin-top: 18px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+      }
+
+      .offline-box.visible {
+        display: block;
+      }
+
+      .error-banner {
+        background: rgba(229, 57, 53, 0.12);
+        border: 1px solid rgba(229, 57, 53, 0.3);
+        color: #fca5a5;
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        margin-bottom: 14px;
+      }
+
+      label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--muted);
+        margin-bottom: 6px;
+      }
+
+      input[type="url"] {
+        width: 100%;
+        background: #0c0c0f;
+        color: var(--text);
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        padding: 10px 12px;
+        font-size: 13.5px;
+        outline: none;
+        transition: border-color 0.15s ease;
+      }
+
+      input[type="url"]:focus {
+        border-color: var(--accent);
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      button {
+        flex: 1;
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 14px;
+        font-size: 13.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, opacity 0.15s ease;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #fff;
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        background: var(--surface-elevated);
+        color: var(--text);
+        border: 1px solid var(--border-strong);
+      }
+
+      .btn-secondary:hover {
+        background: #202026;
+      }
+
+      .link-btn {
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 500;
+        padding: 6px 8px;
+        margin-top: 14px;
+        width: auto;
+      }
+
+      .link-btn:hover {
+        color: var(--text);
+      }
+
+      .hint {
+        margin-top: 14px;
+        font-size: 11.5px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="logo" aria-hidden="true">A</div>
+      <h1>AniRev</h1>
+      <p class="subtitle">Obsidian Cinema · Кроссплатформенный клиент</p>
+
+      <div id="loadingState">
+        <div class="status-row">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="statusText">Подключение к серверу AniRev…</span>
+        </div>
+        <div class="server-pill" id="serverDisplay"></div>
+        <button type="button" class="link-btn" id="toggleConfigBtn">
+          Настроить адрес сервера
+        </button>
+      </div>
+
+      <section id="offlineBox" class="offline-box" aria-live="polite">
+        <div id="errorBanner" class="error-banner" style="display: none"></div>
+
+        <label for="serverInput">Адрес сервера AniRev</label>
+        <input
+          id="serverInput"
+          type="url"
+          placeholder="https://anirev.el-revolv.bond"
+          autocomplete="off"
+          spellcheck="false"
+        />
+
+        <div class="actions">
+          <button type="button" class="btn-primary" id="retryBtn">
+            Подключиться
+          </button>
+          <button type="button" class="btn-secondary" id="resetBtn">
+            По умолчанию
+          </button>
+        </div>
+
+        <p class="hint">
+          Если сервер временно недоступен, проверьте подключение к интернету.
+          На ПК клиент остаётся в системном трее для работы Companion Discord RPC.
+        </p>
+      </section>
+    </main>
+
+    <script>
+      (function () {
+        const DEFAULT_SERVER_URL = 'https://anirev.el-revolv.bond';
+        const STORAGE_KEY = 'anirev_desktop_server_url';
+        const PROBE_TIMEOUT_MS = 6000;
+
+        const loadingState = document.getElementById('loadingState');
+        const statusText = document.getElementById('statusText');
+        const serverDisplay = document.getElementById('serverDisplay');
+        const offlineBox = document.getElementById('offlineBox');
+        const errorBanner = document.getElementById('errorBanner');
+        const serverInput = document.getElementById('serverInput');
+        const retryBtn = document.getElementById('retryBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const toggleConfigBtn = document.getElementById('toggleConfigBtn');
+
+        let activeAttempt = 0;
+
+        function normalizeUrl(raw) {
+          const trimmed = String(raw || '').trim();
+          if (!trimmed) return DEFAULT_SERVER_URL;
+          const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed;
+          try {
+            const parsed = new URL(withProto);
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+              return DEFAULT_SERVER_URL;
+            }
+            return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+          } catch {
+            return null;
+          }
+        }
+
+        function getSavedUrl() {
+          try {
+            const saved = localStorage.getItem(STORAGE_KEY);
+            return normalizeUrl(saved) || DEFAULT_SERVER_URL;
+          } catch {
+            return DEFAULT_SERVER_URL;
+          }
+        }
+
+        function saveUrl(url) {
+          try {
+            localStorage.setItem(STORAGE_KEY, url);
+          } catch {
+            // ignore storage errors
+          }
+        }
+
+        function showError(message) {
+          errorBanner.textContent = message;
+          errorBanner.style.display = 'block';
+          offlineBox.classList.add('visible');
+          statusText.textContent = 'Нет подключения';
+          const spinner = loadingState.querySelector('.spinner');
+          if (spinner) spinner.style.display = 'none';
+        }
+
+        function showConnecting(url) {
+          const spinner = loadingState.querySelector('.spinner');
+          if (spinner) spinner.style.display = 'inline-block';
+          statusText.textContent = 'Подключение к серверу AniRev…';
+          serverDisplay.textContent = url;
+          errorBanner.style.display = 'none';
+        }
+
+        async function probeServer(url) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+          try {
+            // no-cors allows reaching the live origin cleanly from tauri://localhost
+            await fetch(url + '/api/v1/health', {
+              method: 'GET',
+              mode: 'no-cors',
+              cache: 'no-store',
+              signal: controller.signal,
+            });
+            return true;
+          } catch {
+            return false;
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+
+        async function connectTo(url) {
+          const attemptId = ++activeAttempt;
+          serverInput.value = url;
+          showConnecting(url);
+
+          const reachable = await probeServer(url);
+          if (attemptId !== activeAttempt) return;
+
+          if (reachable) {
+            statusText.textContent = 'Открываем AniRev…';
+            window.location.replace(url);
+            return;
+          }
+
+          showError(
+            'Не удалось подключиться к ' +
+              url +
+              '. Проверьте интернет-соединение или укажите другой адрес сервера.'
+          );
+        }
+
+        toggleConfigBtn.addEventListener('click', function () {
+          activeAttempt++;
+          offlineBox.classList.toggle('visible');
+          if (offlineBox.classList.contains('visible')) {
+            serverInput.focus();
+          }
+        });
+
+        retryBtn.addEventListener('click', function () {
+          const normalized = normalizeUrl(serverInput.value);
+          if (!normalized) {
+            showError('Некорректный адрес сервера. Используйте формат https://example.com');
+            return;
+          }
+          saveUrl(normalized);
+          offlineBox.classList.remove('visible');
+          connectTo(normalized);
+        });
+
+        resetBtn.addEventListener('click', function () {
+          saveUrl(DEFAULT_SERVER_URL);
+          serverInput.value = DEFAULT_SERVER_URL;
+          offlineBox.classList.remove('visible');
+          connectTo(DEFAULT_SERVER_URL);
+        });
+
+        serverInput.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') {
+            retryBtn.click();
+          }
+        });
+
+        const initialUrl = getSavedUrl();
+        serverInput.value = initialUrl;
+        connectTo(initialUrl);
+      })();
+    </script>
+  </body>
+</html>

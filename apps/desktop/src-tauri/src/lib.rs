@@ -1,0 +1,365 @@
+mod torrent;
+mod types;
+mod updater;
+
+#[cfg(desktop)]
+mod companion;
+#[cfg(desktop)]
+mod discord;
+#[cfg(desktop)]
+mod tray;
+
+use tauri::{AppHandle, State};
+use types::{
+    ClientTorrentInfo, DesktopStatus, DiscordPresenceInput, TorrentEngineStatus, UpdateCheckResult,
+};
+
+#[cfg(desktop)]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(desktop)]
+use std::sync::{Arc, Mutex};
+#[cfg(desktop)]
+use tauri::{Manager, WebviewWindow, WindowEvent};
+
+#[cfg(desktop)]
+pub struct DesktopAppState {
+    pub discord: Arc<Mutex<discord::DiscordManager>>,
+    pub companion: companion::CompanionHandle,
+    pub always_on_top: AtomicBool,
+    pub quitting: AtomicBool,
+}
+
+#[cfg(desktop)]
+impl DesktopAppState {
+    fn new() -> Self {
+        let discord = Arc::new(Mutex::new(discord::DiscordManager::new()));
+        let companion = companion::CompanionHandle::spawn(Arc::clone(&discord));
+        Self {
+            discord,
+            companion,
+            always_on_top: AtomicBool::new(false),
+            quitting: AtomicBool::new(false),
+        }
+    }
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn set_discord_presence(
+    state: State<'_, DesktopAppState>,
+    payload: DiscordPresenceInput,
+) -> Result<(), String> {
+    let mut guard = state
+        .discord
+        .lock()
+        .map_err(|_| "Failed to acquire Discord presence state lock".to_string())?;
+    guard.set_presence(payload);
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn set_discord_presence(_payload: DiscordPresenceInput) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn clear_discord_presence(state: State<'_, DesktopAppState>) -> Result<(), String> {
+    let mut guard = state
+        .discord
+        .lock()
+        .map_err(|_| "Failed to acquire Discord presence state lock".to_string())?;
+    guard.clear_presence();
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn clear_discord_presence() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn set_discord_rpc_enabled(
+    app: AppHandle,
+    state: State<'_, DesktopAppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let mut guard = state
+        .discord
+        .lock()
+        .map_err(|_| "Failed to acquire Discord presence state lock".to_string())?;
+    guard.set_enabled(enabled);
+
+    if let Some(handles) = app.try_state::<tray::TrayMenuHandles>() {
+        let _ = handles.discord_rpc.set_checked(enabled);
+    }
+
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn set_discord_rpc_enabled(_enabled: bool) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn set_always_on_top(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, DesktopAppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    window
+        .set_always_on_top(enabled)
+        .map_err(|err| format!("Failed to update always-on-top: {}", err))?;
+
+    state.always_on_top.store(enabled, Ordering::SeqCst);
+    if let Some(handles) = app.try_state::<tray::TrayMenuHandles>() {
+        let _ = handles.always_on_top.set_checked(enabled);
+    }
+
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn set_always_on_top(_enabled: bool) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn configure_companion_sync(
+    state: State<'_, DesktopAppState>,
+    server_url: String,
+    token: Option<String>,
+) -> Result<(), String> {
+    state.companion.configure(server_url, token);
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn configure_companion_sync(_server_url: String, _token: Option<String>) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn get_desktop_status(state: State<'_, DesktopAppState>) -> Result<DesktopStatus, String> {
+    let diag = state
+        .discord
+        .lock()
+        .map(|guard| guard.diagnostics())
+        .unwrap_or(discord::DiscordDiagnostics {
+            enabled: false,
+            connected: false,
+            username: None,
+            last_error: Some("Lock unavailable".to_string()),
+            current_activity: None,
+        });
+
+    Ok(DesktopStatus {
+        discord_enabled: diag.enabled,
+        discord_connected: diag.connected,
+        discord_username: diag.username,
+        discord_last_error: diag.last_error,
+        discord_current_activity: diag.current_activity,
+        always_on_top: state.always_on_top.load(Ordering::SeqCst),
+        companion_connected: state.companion.is_connected(),
+    })
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn get_desktop_status() -> Result<DesktopStatus, String> {
+    Ok(DesktopStatus {
+        discord_enabled: false,
+        discord_connected: false,
+        discord_username: None,
+        discord_last_error: None,
+        discord_current_activity: None,
+        always_on_top: false,
+        companion_connected: false,
+    })
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn test_discord_rpc(state: State<'_, DesktopAppState>) -> Result<DesktopStatus, String> {
+    let diag = state
+        .discord
+        .lock()
+        .map(|mut guard| guard.force_test_presence())
+        .map_err(|_| "Failed to acquire Discord state lock".to_string())?;
+
+    Ok(DesktopStatus {
+        discord_enabled: diag.enabled,
+        discord_connected: diag.connected,
+        discord_username: diag.username,
+        discord_last_error: diag.last_error,
+        discord_current_activity: diag.current_activity,
+        always_on_top: state.always_on_top.load(Ordering::SeqCst),
+        companion_connected: state.companion.is_connected(),
+    })
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+fn test_discord_rpc() -> Result<DesktopStatus, String> {
+    get_desktop_status()
+}
+
+#[tauri::command]
+fn get_app_version() -> String {
+    updater::current_version()
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> Result<UpdateCheckResult, String> {
+    updater::check_for_updates(&app).await
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+async fn check_for_updates() -> Result<UpdateCheckResult, String> {
+    updater::check_for_updates().await
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn install_update(
+    app: AppHandle,
+    state: State<'_, DesktopAppState>,
+) -> Result<(), String> {
+    updater::install_update(&app, &state).await
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+async fn install_update() -> Result<(), String> {
+    Err("Use APK download on Android".to_string())
+}
+
+#[tauri::command]
+async fn torrent_engine_status(
+    torrents: State<'_, torrent::TorrentManager>,
+) -> Result<TorrentEngineStatus, String> {
+    Ok(torrents.status().await)
+}
+
+#[tauri::command]
+async fn torrent_add_magnet(
+    app: AppHandle,
+    torrents: State<'_, torrent::TorrentManager>,
+    magnet: String,
+) -> Result<ClientTorrentInfo, String> {
+    torrents.add_magnet(&app, magnet).await
+}
+
+#[tauri::command]
+async fn torrent_list(
+    torrents: State<'_, torrent::TorrentManager>,
+) -> Result<Vec<ClientTorrentInfo>, String> {
+    torrents.list().await
+}
+
+#[tauri::command]
+async fn torrent_remove(
+    torrents: State<'_, torrent::TorrentManager>,
+    id: usize,
+    delete_files: bool,
+) -> Result<(), String> {
+    torrents.remove(id, delete_files).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    let builder = tauri::Builder::default().manage(torrent::TorrentManager::new());
+
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let state = DesktopAppState::new();
+            if let Ok(app_data_dir) = app.path().app_data_dir() {
+                state.companion.init_storage(app_data_dir);
+            }
+            let startup_discord = Arc::clone(&state.discord);
+            app.manage(state);
+
+            // Immediately establish idle Discord Rich Presence on desktop launch
+            // (and retry once after 10s if Discord desktop finishes starting right after AniRev).
+            std::thread::spawn(move || {
+                if let Ok(mut guard) = startup_discord.lock() {
+                    guard.set_idle_presence();
+                }
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                if let Ok(mut guard) = startup_discord.lock() {
+                    guard.set_idle_presence();
+                }
+            });
+
+            if let Err(err) = tray::setup_tray(app) {
+                eprintln!("[anirev] Failed to initialize system tray: {}", err);
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let app_handle = window.app_handle();
+                let is_quitting = app_handle
+                    .try_state::<DesktopAppState>()
+                    .map(|s| s.quitting.load(Ordering::SeqCst))
+                    .unwrap_or(false);
+
+                // Keep running in system tray so Companion Discord RPC stays alive in background
+                // when tray is active; exit cleanly when user chooses "Выход" from tray.
+                let has_tray = app_handle.try_state::<tray::TrayMenuHandles>().is_some();
+                if !is_quitting && has_tray {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    if let Some(state) = app_handle.try_state::<DesktopAppState>() {
+                        state.companion.stop();
+                        if let Ok(mut discord) = state.discord.lock() {
+                            discord.shutdown();
+                        }
+                    }
+                    if let Some(torrents) = app_handle.try_state::<torrent::TorrentManager>() {
+                        torrents.shutdown_sync();
+                    }
+                }
+            }
+        });
+
+    builder
+        .invoke_handler(tauri::generate_handler![
+            set_discord_presence,
+            clear_discord_presence,
+            set_discord_rpc_enabled,
+            set_always_on_top,
+            configure_companion_sync,
+            get_desktop_status,
+            test_discord_rpc,
+            get_app_version,
+            check_for_updates,
+            install_update,
+            torrent_engine_status,
+            torrent_add_magnet,
+            torrent_list,
+            torrent_remove
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running AniRev client");
+}

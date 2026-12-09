@@ -1,0 +1,15 @@
+{
+  "name": "@anirev/desktop",
+  "version": "0.4.4",
+  "private": true,
+  "description": "AniRev Cross-Platform Client (Tauri v2 + Embedded Rust BitTorrent Streamer + Auto-Updater + Discord Rich Presence + Companion RPC) for Windows, macOS, Linux, Android, and iOS",
+  "scripts": {
+    "tauri": "npx --yes @tauri-apps/cli@2",
+    "dev": "npx --yes @tauri-apps/cli@2 dev",
+    "build": "npx --yes @tauri-apps/cli@2 build",
+    "android:init": "npx --yes @tauri-apps/cli@2 android init",
+    "android:build": "npx --yes @tauri-apps/cli@2 android build --apk",
+    "icons:generate": "node scripts/generate-icons.mjs",
+    "typecheck": "node -e \"const fs=require('fs'); for (const p of ['src-tauri/tauri.conf.json','src-tauri/capabilities/default.json','src-tauri/capabilities/desktop.json']) { JSON.parse(fs.readFileSync(p,'utf8')); } for (const icon of ['32x32.png','128x128.png','128x128@2x.png','icon.png','icon.ico','icon.icns']) { const stat = fs.statSync('src-tauri/icons/' + icon); if (stat.size < 64) throw new Error('Invalid icon: ' + icon); } console.log('@anirev/desktop config & icons OK');\""
+  }
+}
