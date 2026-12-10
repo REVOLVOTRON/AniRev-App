@@ -1,26 +1,53 @@
-(rules) => {
-  const onDomain = (host, domain) => host === domain || host.endsWith('.' + domain);
+(rules, domainsText) => {
+  // Runs at document start in every frame (Tauri `initialization_script_for_all_frames`:
+  // WebView2 / WKWebView / WebKitGTK user scripts, Android addDocumentStartJavaScript).
+  // Only third-party frames embedded in AniRev (Kodik, VidNest, ...) are filtered.
+  if (window.top === window) return;
 
-  if (window.top === window || !onDomain(location.hostname, 'kodikplayer.com')) return;
+  const onDomain = (host, domain) => host === domain || host.endsWith('.' + domain);
+  const APP_HOSTS = [
+    'anirev.online',
+    'anirev.el-revolv.bond',
+    'anirev.el-revolv.duckdns.org',
+    'tauri.localhost',
+    'localhost',
+    '127.0.0.1',
+  ];
+
+  const frameHost = location.hostname;
+  if (!frameHost || APP_HOSTS.some((d) => onDomain(frameHost, d))) return;
 
   // The host page supplies its origin to the iframe. Chromium also exposes the frame ancestry.
   const ancestors = location.ancestorOrigins;
   const parentUrl = ancestors?.length ? ancestors[ancestors.length - 1] : document.referrer;
-  let pageHost;
+  let pageHost = 'anirev.online';
   try {
-    pageHost = new URL(parentUrl).hostname;
+    if (parentUrl) pageHost = new URL(parentUrl).hostname;
   } catch {
-    // WebView2 on some builds hides the referrer for the bootstrap page: assume AniRev host.
-    pageHost = 'anirev.online';
+    // keep default
   }
+  if (!APP_HOSTS.some((d) => onDomain(pageHost, d))) return;
 
-  // Same rule set as the browser extension (all resource types, not only XHR).
-  const playerRules = rules.filter(({ action, condition }) =>
+  // 1. Domain list built from uBlock Origin Lite rulesets (uBO filters, EasyList, RU AdList)
+  const blockedDomains = new Set(String(domainsText || '').split('\n').filter(Boolean));
+  const isBlockedHost = (host) => {
+    let h = host.toLowerCase();
+    while (h) {
+      if (blockedDomains.has(h)) return true;
+      const dot = h.indexOf('.');
+      if (dot < 0) return false;
+      h = h.slice(dot + 1);
+    }
+    return false;
+  };
+  // Never block the frame's own site (would break the player itself)
+  if (isBlockedHost(frameHost)) return;
+
+  // 2. Kodik-specific path rules (same as the browser extension)
+  const kodikRules = rules.filter(({ action, condition }) =>
     action.type === 'block' &&
-    condition.topDomains.some((domain) => onDomain(pageHost, domain)) &&
-    condition.initiatorDomains.some((domain) => onDomain(location.hostname, domain))
+    condition.initiatorDomains.some((domain) => onDomain(frameHost, domain))
   );
-  if (!playerRules.length) return;
 
   function isAdRequest(input) {
     if (!input) return false;
@@ -31,8 +58,10 @@
       return false;
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+    if (url.hostname === frameHost) return false;
+    if (isBlockedHost(url.hostname)) return true;
 
-    return playerRules.some(({ condition }) => {
+    return kodikRules.some(({ condition }) => {
       if (condition.requestDomains) {
         return condition.requestDomains.some((domain) => onDomain(url.hostname, domain));
       }
@@ -45,7 +74,7 @@
     });
   }
 
-  // 1. Network: fetch / XHR / beacons
+  // Network: fetch / XHR / beacons
   const nativeFetch = window.fetch;
   window.fetch = function (input, ...options) {
     const url = input instanceof Request ? input.url : input;
@@ -65,7 +94,7 @@
     navigator.sendBeacon = (url, data) => (isAdRequest(url) ? true : nativeBeacon(url, data));
   }
 
-  // 2. Elements: ad <script>/<iframe>/<img>/<video> sources never get assigned
+  // Elements: ad <script>/<iframe>/<img>/<video> sources never get assigned
   const BLANK = 'about:blank';
   const guardSrc = (proto) => {
     const desc = proto && Object.getOwnPropertyDescriptor(proto, 'src');
@@ -73,16 +102,17 @@
     Object.defineProperty(proto, 'src', {
       ...desc,
       set(value) {
-        if (isAdRequest(value)) {
-          this.dataset.anirevBlocked = '1';
-          return desc.set.call(this, BLANK);
-        }
-        return desc.set.call(this, value);
+        return desc.set.call(this, isAdRequest(value) ? BLANK : value);
       },
     });
   };
-  [HTMLScriptElement, HTMLIFrameElement, HTMLImageElement, HTMLMediaElement, HTMLSourceElement]
-    .forEach((ctor) => ctor && guardSrc(ctor.prototype));
+  [
+    window.HTMLScriptElement,
+    window.HTMLIFrameElement,
+    window.HTMLImageElement,
+    window.HTMLMediaElement,
+    window.HTMLSourceElement,
+  ].forEach((ctor) => ctor && guardSrc(ctor.prototype));
 
   const nativeSetAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function (name, value) {
@@ -94,14 +124,12 @@
   };
 
   // Elements created from HTML strings (innerHTML / parser) bypass the setters above.
+  const SELECTOR = 'script[src],iframe[src],img[src],video[src],source[src]';
   const sweep = (node) => {
     if (!(node instanceof Element)) return;
-    const candidates = node.matches?.('script[src],iframe[src],img[src],video[src],source[src]')
-      ? [node]
-      : [];
-    node.querySelectorAll?.('script[src],iframe[src],img[src],video[src],source[src]')
-      .forEach((el) => candidates.push(el));
-    for (const el of candidates) {
+    const found = node.matches?.(SELECTOR) ? [node] : [];
+    node.querySelectorAll?.(SELECTOR).forEach((el) => found.push(el));
+    for (const el of found) {
       if (isAdRequest(el.getAttribute('src'))) el.remove();
     }
   };
@@ -109,8 +137,10 @@
     for (const m of mutations) m.addedNodes.forEach(sweep);
   }).observe(document, { childList: true, subtree: true });
 
-  // 3. Popups / pop-unders opened from the player
-  window.open = function () {
-    return null;
-  };
+  // Popups / pop-unders from embedded players (YouTube keeps its "Watch on YouTube" link)
+  if (!onDomain(frameHost, 'youtube.com') && !onDomain(frameHost, 'youtube-nocookie.com')) {
+    window.open = function () {
+      return null;
+    };
+  }
 }

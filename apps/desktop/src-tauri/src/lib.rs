@@ -337,14 +337,35 @@ pub fn run() {
                 .iter()
                 .find(|window| window.label == "main")
                 .ok_or("missing AniRev main window configuration")?;
+            // In-frame ad filter for every embedded player (all platforms):
+            // uBlock Origin Lite domain lists + Kodik path rules.
+            let ad_domains = serde_json::to_string(include_str!("adblock_domains.txt"))
+                .unwrap_or_else(|_| "\"\"".to_string());
             let kodik_filter = format!(
-                "({})({});",
+                "({})({}, {});",
                 include_str!("kodik_filter.js"),
-                include_str!("../../../../extensions/kodik-adblock/rules.json")
+                include_str!("../../../../extensions/kodik-adblock/rules.json"),
+                ad_domains
             );
-            tauri::WebviewWindowBuilder::from_config(app, main_window)?
-                .initialization_script_for_all_frames(kodik_filter)
-                .build()?;
+            let window_builder = tauri::WebviewWindowBuilder::from_config(app, main_window)?
+                .initialization_script_for_all_frames(kodik_filter);
+
+            // Windows: WebView2 is Chromium, so load the real uBlock Origin Lite extension.
+            #[cfg(windows)]
+            let window_builder = match app
+                .path()
+                .resolve("webview-extensions", tauri::path::BaseDirectory::Resource)
+            {
+                Ok(dir) if dir.join("ubol").join("manifest.json").exists() => window_builder
+                    .browser_extensions_enabled(true)
+                    .extensions_path(dir),
+                _ => {
+                    eprintln!("[anirev] uBlock Origin Lite not bundled, using built-in filter only");
+                    window_builder
+                }
+            };
+
+            window_builder.build()?;
 
             #[cfg(desktop)]
             {

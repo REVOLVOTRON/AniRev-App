@@ -1,6 +1,6 @@
 {
   "name": "@anirev/desktop",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "private": true,
   "description": "AniRev Cross-Platform Client (Tauri v2 + Embedded Rust BitTorrent Streamer + Auto-Updater + Discord Rich Presence + Companion RPC) for Windows, macOS, Linux, Android, and iOS",
   "scripts": {
