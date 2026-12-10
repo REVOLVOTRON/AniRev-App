@@ -347,25 +347,42 @@ pub fn run() {
                 include_str!("../../../../extensions/kodik-adblock/rules.json"),
                 ad_domains
             );
-            let window_builder = tauri::WebviewWindowBuilder::from_config(app, main_window)?
-                .initialization_script_for_all_frames(kodik_filter);
-
-            // Windows: WebView2 is Chromium, so load the real uBlock Origin Lite extension.
-            #[cfg(windows)]
-            let window_builder = match app
-                .path()
-                .resolve("webview-extensions", tauri::path::BaseDirectory::Resource)
-            {
-                Ok(dir) if dir.join("ubol").join("manifest.json").exists() => window_builder
-                    .browser_extensions_enabled(true)
-                    .extensions_path(dir),
-                _ => {
-                    eprintln!("[anirev] uBlock Origin Lite not bundled, using built-in filter only");
-                    window_builder
-                }
+            let make_window_builder = || {
+                tauri::WebviewWindowBuilder::from_config(app, main_window)
+                    .map(|b| b.initialization_script_for_all_frames(kodik_filter.clone()))
             };
 
-            window_builder.build()?;
+            // Windows: WebView2 is Chromium, so load the real uBlock Origin Lite extension.
+            // If WebView2 rejects the extension (old runtime, policy, ...), fall back to the
+            // built-in filter instead of failing to start.
+            #[cfg(windows)]
+            {
+                let ubol_dir = app
+                    .path()
+                    .resolve("webview-extensions", tauri::path::BaseDirectory::Resource)
+                    .ok()
+                    .filter(|dir| dir.join("ubol").join("manifest.json").exists());
+                let with_extensions = match ubol_dir {
+                    Some(dir) => make_window_builder()?
+                        .browser_extensions_enabled(true)
+                        .extensions_path(dir)
+                        .build()
+                        .map_err(|err| {
+                            eprintln!("[anirev] uBlock Origin Lite failed to load: {err}");
+                            err
+                        })
+                        .is_ok(),
+                    None => {
+                        eprintln!("[anirev] uBlock Origin Lite not bundled, using built-in filter only");
+                        false
+                    }
+                };
+                if !with_extensions {
+                    make_window_builder()?.build()?;
+                }
+            }
+            #[cfg(not(windows))]
+            make_window_builder()?.build()?;
 
             #[cfg(desktop)]
             {
