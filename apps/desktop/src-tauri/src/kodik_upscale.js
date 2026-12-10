@@ -258,7 +258,7 @@
     button.type = 'button';
     button.dataset.anirevUpscale = '';
     button.setAttribute('aria-label', 'GPU-апскейл AniRev');
-    button.style.cssText = 'position:absolute;top:12px;left:12px;z-index:12;padding:5px 9px;' +
+    button.style.cssText = 'position:absolute;top:12px;right:58px;z-index:12;padding:5px 9px;' +
       'border:1px solid #ffffff55;border-radius:6px;background:#141414dc;color:white;' +
       'font:12px system-ui;cursor:pointer;';
     button.addEventListener('click', event => {
