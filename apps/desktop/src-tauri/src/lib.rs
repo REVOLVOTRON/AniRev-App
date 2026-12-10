@@ -347,12 +347,18 @@ pub fn run() {
                 include_str!("../../../../extensions/kodik-adblock/rules.json"),
                 ad_domains
             );
+            #[cfg(windows)]
+            let kodik_upscale = format!(
+                "{}(() => {{\n{}\nreturn anime4k.CNNx2M;\n}});",
+                include_str!("kodik_upscale.js"),
+                include_str!("vendor/anime4k-cnn-x2-m.js"),
+            );
             let make_window_builder = || {
                 tauri::WebviewWindowBuilder::from_config(app, main_window)
                     .map(|b| b.initialization_script_for_all_frames(kodik_filter.clone()))
                     .map(|builder| {
                         #[cfg(windows)]
-                        let builder = builder.initialization_script_for_all_frames(include_str!("kodik_upscale.js"));
+                        let builder = builder.initialization_script_for_all_frames(kodik_upscale.clone());
                         builder
                     })
             };

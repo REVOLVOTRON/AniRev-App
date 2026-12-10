@@ -1,4 +1,4 @@
-(() => {
+((loadAnime4K) => {
   const appOrigins = new Set([
     'https://anirev.online',
     'https://anirev.el-revolv.bond',
@@ -15,6 +15,7 @@
     @group(0) @binding(0) var frame: texture_external;
     @group(0) @binding(1) var linearSampler: sampler;
     @group(0) @binding(2) var<uniform> texel: vec2f;
+    @group(0) @binding(3) var upscaled: texture_2d<f32>;
 
     struct VertexOutput {
       @builtin(position) position: vec4f,
@@ -50,19 +51,28 @@
       let high = max(center, max(max(left, right), max(above, below)));
       return vec4f(clamp(reconstructed + detail * 0.22, low, high), 1);
     }
+
+    @fragment fn blitAnime4K(@location(0) uv: vec2f) -> @location(0) vec4f {
+      return vec4f(textureSample(upscaled, linearSampler, uv).rgb, 1);
+    }
   `;
 
   let currentVideo;
-  let button;
+  let controls;
+  const buttons = new Map();
   let session;
-  let enabled = false;
+  let mode = 'off';
 
-  function status(state, title) {
-    if (!button || (button.dataset.state === state && button.title === title)) return;
-    button.dataset.state = state;
-    button.setAttribute('aria-pressed', String(enabled));
-    button.title = title;
-    button.textContent = state === 'active' ? 'Апскейл: вкл.' : 'Апскейл';
+  function status(state, message, selected = mode) {
+    for (const [id, { button, label }] of buttons) {
+      const buttonState = id === selected ? state : 'off';
+      const title = id !== selected || state === 'off' ? `Включить ${label}` : message;
+      if (button.dataset.state === buttonState && button.title === title) continue;
+      button.dataset.state = buttonState;
+      button.setAttribute('aria-pressed', String(id === mode));
+      button.title = title;
+      button.textContent = buttonState === 'active' ? `${label}: вкл.` : label;
+    }
   }
 
   function stop() {
@@ -71,8 +81,9 @@
     active?.close();
   }
 
-  async function start(video) {
+  async function start(video, selectedMode) {
     stop();
+    const useAnime4K = selectedMode === 'anime4k';
     const events = new AbortController();
     const { signal } = events;
     const canvas = document.createElement('canvas');
@@ -102,14 +113,14 @@
 
     function fail(message) {
       if (signal.aborted) return;
-      enabled = false;
+      mode = 'off';
       stop();
-      status('unavailable', message);
+      status('unavailable', message, selectedMode);
     }
 
     const protectedVideo = () => fail('Кадры защищённого видео недоступны');
     video.addEventListener('encrypted', protectedVideo, { signal });
-    status('starting', 'Запуск GPU-апскейла');
+    status('starting', useAnime4K ? 'Запуск Anime4K 4K' : 'Запуск GPU-апскейла');
 
     try {
       const adapter = await navigator.gpu.requestAdapter();
@@ -125,16 +136,56 @@
       const pipeline = await device.createRenderPipelineAsync({
         layout: 'auto',
         vertex: { module, entryPoint: 'vertexMain' },
-        fragment: { module, entryPoint: 'fragmentMain', targets: [{ format }] },
+        fragment: { module, entryPoint: useAnime4K ? 'blitAnime4K' : 'fragmentMain', targets: [{ format }] },
       });
       if (signal.aborted) return;
       context = canvas.getContext('webgpu');
       if (!context) throw new Error('WebGPU canvas недоступен');
       context.configure({ device, format, alphaMode: 'opaque' });
       const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
-      const pixelSize = device.createBuffer({ size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       const bindingLayout = pipeline.getBindGroupLayout(0);
+      const encodeVideo = useAnime4K ? anime4kEncoder() : lightweightEncoder();
       video.after(canvas);
+
+      function lightweightEncoder() {
+        const pixelSize = device.createBuffer({ size: 8, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        return () => {
+          const texture = device.importExternalTexture({ source: video });
+          device.queue.writeBuffer(pixelSize, 0, new Float32Array([1 / video.videoWidth, 1 / video.videoHeight]));
+          return device.createBindGroup({ layout: bindingLayout, entries: [
+            { binding: 0, resource: texture },
+            { binding: 1, resource: sampler },
+            { binding: 2, resource: { buffer: pixelSize } },
+          ] });
+        };
+      }
+
+      function anime4kEncoder() {
+        const CNNx2M = loadAnime4K();
+        let input;
+        let graph;
+        let bindings;
+
+        return commands => {
+          const { videoWidth: width, videoHeight: height } = video;
+          if (input?.width !== width || input?.height !== height) {
+            input?.destroy();
+            for (const stage of graph?.pipelines ?? []) stage.getOutputTexture().destroy();
+            input = device.createTexture({
+              size: [width, height], format: 'rgba16float',
+              usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+            });
+            graph = new CNNx2M({ device, inputTexture: input });
+            bindings = device.createBindGroup({ layout: bindingLayout, entries: [
+              { binding: 1, resource: sampler },
+              { binding: 3, resource: graph.getOutputTexture().createView() },
+            ] });
+          }
+          device.queue.copyExternalImageToTexture({ source: video }, { texture: input }, [width, height]);
+          graph.pass(commands);
+          return bindings;
+        };
+      }
 
       function hide() {
         frameGeneration++;
@@ -156,9 +207,12 @@
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
         canvas.style.zIndex = style.zIndex;
-        const renderScale = Math.min(window.devicePixelRatio || 1, 3840 / width, 2160 / height);
-        const targetWidth = Math.max(1, Math.round(width * renderScale));
-        const targetHeight = Math.max(1, Math.round(height * renderScale));
+        const outputWidth = useAnime4K ? videoWidth : width;
+        const outputHeight = useAnime4K ? videoHeight : height;
+        const maxScale = Math.min(3840 / outputWidth, 2160 / outputHeight);
+        const renderScale = useAnime4K ? maxScale : Math.min(window.devicePixelRatio || 1, maxScale);
+        const targetWidth = Math.max(1, Math.round(outputWidth * renderScale));
+        const targetHeight = Math.max(1, Math.round(outputHeight * renderScale));
         if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
           hide();
           canvas.width = targetWidth;
@@ -183,14 +237,8 @@
         rendering = true;
         const generation = frameGeneration;
         try {
-          const texture = device.importExternalTexture({ source: video });
-          device.queue.writeBuffer(pixelSize, 0, new Float32Array([1 / video.videoWidth, 1 / video.videoHeight]));
-          const bindings = device.createBindGroup({ layout: bindingLayout, entries: [
-            { binding: 0, resource: texture },
-            { binding: 1, resource: sampler },
-            { binding: 2, resource: { buffer: pixelSize } },
-          ] });
           const commands = device.createCommandEncoder();
+          const bindings = encodeVideo(commands);
           const pass = commands.beginRenderPass({ colorAttachments: [{
             view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store',
           }] });
@@ -202,7 +250,7 @@
           await device.queue.onSubmittedWorkDone();
           if (!signal.aborted && generation === frameGeneration) {
             canvas.style.visibility = 'visible';
-            status('active', 'Выключить GPU-апскейл');
+            status('active', useAnime4K ? 'Выключить Anime4K 4K' : 'Выключить GPU-апскейл');
           }
         } catch {
           fail('Кадры недоступны для GPU-апскейла');
@@ -246,30 +294,36 @@
 
   function attach() {
     const video = document.querySelector('.fp-player > video.fp-engine');
-    if (currentVideo === video && (!video || button?.isConnected)) return;
+    if (currentVideo === video && (!video || controls?.isConnected)) return;
     stop();
-    button?.remove();
+    controls?.remove();
+    buttons.clear();
     currentVideo = video;
     if (!video?.requestVideoFrameCallback) return;
     const player = video.closest('.flowplayer');
     if (!player) return;
 
-    button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.anirevUpscale = '';
-    button.setAttribute('aria-label', 'GPU-апскейл AniRev');
-    button.style.cssText = 'position:absolute;top:12px;right:58px;z-index:12;padding:5px 9px;' +
-      'border:1px solid #ffffff55;border-radius:6px;background:#141414dc;color:white;' +
-      'font:12px system-ui;cursor:pointer;';
-    button.addEventListener('click', event => {
-      event.stopPropagation();
-      enabled = !enabled;
-      if (enabled) void start(video);
-      else { stop(); status('off', 'Включить GPU-апскейл'); }
-    });
-    player.append(button);
-    if (enabled) void start(video);
-    else status('off', 'Включить GPU-апскейл');
+    controls = document.createElement('div');
+    controls.style.cssText = 'position:absolute;top:12px;right:58px;z-index:12;display:flex;gap:6px;';
+    for (const [id, label] of [['light', 'Апскейл'], ['anime4k', 'Anime4K 4K']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.anirevUpscale = id;
+      button.setAttribute('aria-label', `${label} AniRev`);
+      button.style.cssText = 'padding:5px 9px;border:1px solid #ffffff55;border-radius:6px;' +
+        'background:#141414dc;color:white;font:12px system-ui;cursor:pointer;';
+      button.addEventListener('click', event => {
+        event.stopPropagation();
+        mode = mode === id ? 'off' : id;
+        if (mode === 'off') { stop(); status('off'); }
+        else void start(video, mode);
+      });
+      buttons.set(id, { button, label });
+      controls.append(button);
+    }
+    player.append(controls);
+    if (mode === 'off') status('off');
+    else void start(video, mode);
   }
 
   const observer = new MutationObserver(attach);
@@ -282,4 +336,4 @@
     attach();
   });
   attach();
-})();
+})
