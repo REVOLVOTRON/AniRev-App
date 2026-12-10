@@ -349,9 +349,10 @@ pub fn run() {
             );
             #[cfg(windows)]
             let kodik_upscale = format!(
-                "{}(() => {{\n{}\nreturn anime4k.CNNx2M;\n}});",
+                "{}({}, () => {{\nconst module = {{ exports: {{}} }};\nconst exports = module.exports;\n{}\nreturn module.exports;\n}});",
                 include_str!("kodik_upscale.js"),
-                include_str!("vendor/anime4k-cnn-x2-m.js"),
+                include_str!("kodik_anime4k_settings.js"),
+                include_str!("vendor/anime4k-webgpu.js"),
             );
             let make_window_builder = || {
                 tauri::WebviewWindowBuilder::from_config(app, main_window)

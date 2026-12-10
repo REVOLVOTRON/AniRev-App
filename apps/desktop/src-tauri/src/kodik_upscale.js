@@ -1,4 +1,4 @@
-((loadAnime4K) => {
+((createSettings, loadAnime4K) => {
   const appOrigins = new Set([
     'https://anirev.online',
     'https://anirev.el-revolv.bond',
@@ -59,6 +59,8 @@
 
   let currentVideo;
   let controls;
+  let settings;
+  let anime4k;
   const buttons = new Map();
   let session;
   let mode = 'off';
@@ -108,6 +110,7 @@
         context?.unconfigure();
         canvas.remove();
         device?.destroy();
+        settings.meter.hidden = true;
       },
     };
 
@@ -145,6 +148,9 @@
       const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' });
       const bindingLayout = pipeline.getBindGroupLayout(0);
       const encodeVideo = useAnime4K ? anime4kEncoder() : lightweightEncoder();
+      const statWindow = { start: performance.now(), frames: 0 };
+      session.updatePresentation = updatePresentation;
+      updatePresentation();
       video.after(canvas);
 
       function lightweightEncoder() {
@@ -161,35 +167,76 @@
       }
 
       function anime4kEncoder() {
-        const CNNx2M = loadAnime4K();
+        anime4k ??= loadAnime4K();
+        const options = settings.options;
         let input;
-        let graph;
+        let stages = [];
         let bindings;
+        let targetKey;
+
+        function addStage(name, extra = {}) {
+          const inputTexture = stages.at(-1)?.getOutputTexture() ?? input;
+          const stage = new anime4k[name]({ device, inputTexture, ...extra });
+          stages.push(stage);
+          return stage;
+        }
+
+        function collectTextures(stage, textures) {
+          textures.add(stage.getOutputTexture());
+          for (const child of stage.pipelines ?? []) collectTextures(child, textures);
+        }
 
         return commands => {
           const { videoWidth: width, videoHeight: height } = video;
-          if (input?.width !== width || input?.height !== height) {
-            input?.destroy();
-            for (const stage of graph?.pipelines ?? []) stage.getOutputTexture().destroy();
+          const targetDimensions = { width: canvas.width, height: canvas.height };
+          const currentTarget = `${targetDimensions.width}x${targetDimensions.height}`;
+          if (input?.width !== width || input?.height !== height || targetKey !== currentTarget) {
+            const retired = new Set(input ? [input] : []);
+            for (const stage of stages) collectTextures(stage, retired);
+            for (const texture of retired) texture.destroy();
+            stages = [];
+            targetKey = currentTarget;
             input = device.createTexture({
               size: [width, height], format: 'rgba16float',
               usage: GPUTextureUsage.COPY_DST | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
             });
-            graph = new CNNx2M({ device, inputTexture: input });
+            if (options.preset === 'cnn') {
+              addStage('CNNx2M');
+            } else if (options.preset === 'custom') {
+              if (options.denoise) {
+                const denoise = addStage('BilateralMean');
+                denoise.updateParam('strength', options.intensity);
+                denoise.updateParam('strength2', options.radius);
+              }
+              if (options.restore) addStage(options.restore);
+              if (options.upscale) addStage(options.upscale);
+              if (options.sharpen) addStage('DoG').updateParam('strength', options.strength);
+            } else {
+              addStage(`Mode${options.preset}`, { nativeDimensions: { width, height }, targetDimensions });
+            }
+            const output = stages.at(-1)?.getOutputTexture() ?? input;
             bindings = device.createBindGroup({ layout: bindingLayout, entries: [
               { binding: 1, resource: sampler },
-              { binding: 3, resource: graph.getOutputTexture().createView() },
+              { binding: 3, resource: output.createView() },
             ] });
           }
           device.queue.copyExternalImageToTexture({ source: video }, { texture: input }, [width, height]);
-          graph.pass(commands);
+          for (const stage of stages) stage.pass(commands);
           return bindings;
         };
+      }
+
+      function updatePresentation() {
+        const { compare, split, stats } = settings.options;
+        canvas.style.clipPath = useAnime4K && compare ? `inset(0 0 0 ${split}%)` : '';
+        settings.meter.hidden = !useAnime4K || !stats || !settings.meter.textContent ||
+          canvas.style.visibility !== 'visible';
       }
 
       function hide() {
         frameGeneration++;
         canvas.style.visibility = 'hidden';
+        settings.meter.hidden = true;
       }
 
       function sizeCanvas() {
@@ -207,10 +254,16 @@
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
         canvas.style.zIndex = style.zIndex;
-        const outputWidth = useAnime4K ? videoWidth : width;
-        const outputHeight = useAnime4K ? videoHeight : height;
-        const maxScale = Math.min(3840 / outputWidth, 2160 / outputHeight);
-        const renderScale = useAnime4K ? maxScale : Math.min(window.devicePixelRatio || 1, maxScale);
+        const fixedResolution = useAnime4K && settings.options.resolution !== 'screen';
+        const outputWidth = fixedResolution ? videoWidth : width;
+        const outputHeight = fixedResolution ? videoHeight : height;
+        const maxWidth = useAnime4K ? Math.min(7680, device.limits.maxTextureDimension2D) : 3840;
+        const maxHeight = useAnime4K ? maxWidth : 2160;
+        const maxScale = Math.min(maxWidth / outputWidth, maxHeight / outputHeight);
+        const requestedScale = fixedResolution
+          ? Number.parseInt(settings.options.resolution, 10) / videoHeight
+          : window.devicePixelRatio || 1;
+        const renderScale = Math.min(requestedScale, maxScale);
         const targetWidth = Math.max(1, Math.round(outputWidth * renderScale));
         const targetHeight = Math.max(1, Math.round(outputHeight * renderScale));
         if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
@@ -236,6 +289,8 @@
         }
         rendering = true;
         const generation = frameGeneration;
+        const measure = useAnime4K && settings.options.stats;
+        const begin = measure ? performance.now() : 0;
         try {
           const commands = device.createCommandEncoder();
           const bindings = encodeVideo(commands);
@@ -250,7 +305,19 @@
           await device.queue.onSubmittedWorkDone();
           if (!signal.aborted && generation === frameGeneration) {
             canvas.style.visibility = 'visible';
-            status('active', useAnime4K ? 'Выключить Anime4K 4K' : 'Выключить GPU-апскейл');
+            status('active', useAnime4K ? 'Выключить Anime4K' : 'Выключить GPU-апскейл');
+            if (measure && settings.options.stats) {
+              const now = performance.now();
+              statWindow.frames++;
+              const elapsed = now - statWindow.start;
+              if (elapsed >= 750 || !settings.meter.textContent) {
+                const fps = elapsed >= 750 ? Math.round(statWindow.frames * 1000 / elapsed) : '…';
+                settings.meter.textContent = `${canvas.width}×${canvas.height} · ${fps} FPS · ${(now - begin).toFixed(1)} мс`;
+                statWindow.start = now;
+                statWindow.frames = 0;
+              }
+              settings.meter.hidden = false;
+            }
           }
         } catch {
           fail('Кадры недоступны для GPU-апскейла');
@@ -305,7 +372,7 @@
 
     controls = document.createElement('div');
     controls.style.cssText = 'position:absolute;top:12px;right:58px;z-index:12;display:flex;gap:6px;';
-    for (const [id, label] of [['light', 'Апскейл'], ['anime4k', 'Anime4K 4K']]) {
+    for (const [id, label] of [['light', 'Апскейл'], ['anime4k', 'Anime4K']]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.anirevUpscale = id;
@@ -321,6 +388,12 @@
       buttons.set(id, { button, label });
       controls.append(button);
     }
+    settings ??= createSettings(rebuild => {
+      if (mode !== 'anime4k') return;
+      if (rebuild) void start(currentVideo, mode);
+      else session?.updatePresentation?.();
+    });
+    controls.append(settings.root, settings.meter);
     player.append(controls);
     if (mode === 'off') status('off');
     else void start(video, mode);
