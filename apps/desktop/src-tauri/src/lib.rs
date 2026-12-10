@@ -350,6 +350,11 @@ pub fn run() {
             let make_window_builder = || {
                 tauri::WebviewWindowBuilder::from_config(app, main_window)
                     .map(|b| b.initialization_script_for_all_frames(kodik_filter.clone()))
+                    .map(|builder| {
+                        #[cfg(windows)]
+                        let builder = builder.initialization_script_for_all_frames(include_str!("kodik_upscale.js"));
+                        builder
+                    })
             };
 
             // Windows: WebView2 is Chromium, so load the real uBlock Origin Lite extension.
