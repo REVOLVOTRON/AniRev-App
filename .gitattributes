@@ -1,0 +1,3 @@
+
+apps/desktop/src-tauri/src/adblock_domains.txt text eol=lf
+apps/desktop/src-tauri/webview-extensions/** -text

@@ -29,7 +29,10 @@
   if (!APP_HOSTS.some((d) => onDomain(pageHost, d))) return;
 
   // 1. Domain list built from uBlock Origin Lite rulesets (uBO filters, EasyList, RU AdList)
-  const blockedDomains = new Set(String(domainsText || '').split('\n').filter(Boolean));
+  // (split on \r?\n: Windows checkouts may convert the bundled list to CRLF)
+  const blockedDomains = new Set(
+    String(domainsText || '').split(/\r?\n/).map((d) => d.trim()).filter(Boolean)
+  );
   const isBlockedHost = (host) => {
     let h = host.toLowerCase();
     while (h) {
