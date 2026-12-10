@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "AniRev — фильтр рекламы Kodik",
+  "description": "Блокирует известные рекламные запросы плеера Kodik на AniRev.",
+  "version": "1.0.2",
+  "minimum_chrome_version": "145",
+  "permissions": ["declarativeNetRequest"],
+  "declarative_net_request": {
+    "rule_resources": [
+      { "id": "kodik_ads", "enabled": true, "path": "rules.json" }
+    ]
+  }
+}
