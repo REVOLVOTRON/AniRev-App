@@ -1,15 +1,5 @@
 #!/usr/bin/env node
-/**
- * Generates production-ready Obsidian Cinema icons for AniRev Tauri v2 client:
- *   - src-tauri/icons/32x32.png
- *   - src-tauri/icons/128x128.png
- *   - src-tauri/icons/128x128@2x.png (256x256)
- *   - src-tauri/icons/icon.png (512x512)
- *   - src-tauri/icons/icon.ico (multi-res PNG-compressed ICO: 32, 16, 24, 48, 64, 128, 256)
- *   - src-tauri/icons/icon.icns (Apple ICNS: ic07 128, ic08 256, ic09 512)
- *
- * Zero external dependencies — uses only Node.js built-ins (fs, path, zlib).
- */
+// Render the versioned AniRev website mark for Tauri, using Node.js only.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -17,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const iconsDir = path.resolve(__dirname, '../src-tauri/icons');
+const tauriDir = path.resolve(__dirname, '../src-tauri');
+const iconsDir = path.join(tauriDir, 'icons');
 
 // --- CRC32 (ISO 3309 / PNG standard) ---
 const CRC_TABLE = new Uint32Array(256);
@@ -76,147 +67,99 @@ function encodePng(width, height, rgba) {
   ]);
 }
 
-// --- SDF Geometry Helpers (normalized space [-1, 1]) ---
-function sdRoundedBox(px, py, bx, by, r) {
-  const qx = Math.abs(px) - bx + r;
-  const qy = Math.abs(py) - by + r;
-  const mx = Math.max(qx, 0);
-  const my = Math.max(qy, 0);
-  return Math.hypot(mx, my) + Math.min(Math.max(qx, qy), 0) - r;
-}
+// Deliberately support only the website mark's two plain shapes.
+// Fail on a different SVG rather than accidentally drawing an altered mark.
+const svg = fs.readFileSync(path.resolve(__dirname, '../brand/anirev.svg'), 'utf8');
+const rect = svg.match(/<rect width="64" height="64" rx="(\d+)" fill="(#[0-9A-Fa-f]{6})"\/>/);
+const glyph = svg.match(/<path d="([^"]+)" fill="(#[0-9A-Fa-f]{6})"\/>/);
+if (!svg.includes('viewBox="0 0 64 64"') || !rect || !glyph) throw new Error('Unsupported website icon SVG');
+const radius = Number(rect[1]);
+if (radius < 0 || radius > 32) throw new Error('Invalid rounded-square radius');
+const paths = parsePolygons(glyph[1]);
+const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+const red = rgb(rect[2]);
+const white = rgb(glyph[2]);
 
-function sdSegment(px, py, ax, ay, bx, by) {
-  const pax = px - ax;
-  const pay = py - ay;
-  const bax = bx - ax;
-  const bay = by - ay;
-  const denom = bax * bax + bay * bay;
-  const h = Math.max(0, Math.min(1, (pax * bax + pay * bay) / denom));
-  return Math.hypot(pax - bax * h, pay - bay * h);
-}
-
-/**
- * Signed distance to bold geometric "A" glyph in normalized [-1, 1] coordinates.
- */
-function sdLetterA(x, y) {
-  // Left leg: from apex (0, -0.50) to bottom-left (-0.42, 0.50)
-  const dLeft = sdSegment(x, y, 0.0, -0.49, -0.41, 0.49) - 0.105;
-  // Right leg: from apex (0, -0.50) to bottom-right (0.42, 0.50)
-  const dRight = sdSegment(x, y, 0.0, -0.49, 0.41, 0.49) - 0.105;
-  // Crisp horizontal crossbar slightly below center
-  const dBar = sdSegment(x, y, -0.25, 0.16, 0.25, 0.16) - 0.088;
-
-  // Flat-cut bottom feet so the "A" sits firmly on the baseline
-  const legs = Math.min(dLeft, dRight);
-  const clippedLegs = Math.max(legs, y - 0.52);
-
-  return Math.min(clippedLegs, dBar);
-}
-
-function clamp(v, lo, hi) {
-  return v < lo ? lo : v > hi ? hi : v;
-}
-
-function sampleIconPixel(nx, ny) {
-  // Outer rounded square (Obsidian Cinema crimson badge)
-  const dBg = sdRoundedBox(nx, ny, 0.90, 0.90, 0.34);
-  if (dBg > 0.0) {
-    return [0, 0, 0, 0];
+function parsePolygons(d) {
+  const tokens = d.match(/[MLHZ]|-?\d+(?:\.\d+)?/g) ?? [];
+  if (tokens.join('') !== d.replace(/[\s,]/g, '')) throw new Error('Unsupported icon path command');
+  const result = [];
+  let points = null;
+  let x = 0;
+  let y = 0;
+  const coordinate = (token) => {
+    const n = Number(token);
+    if (!Number.isFinite(n)) throw new Error('Invalid icon coordinate');
+    return n;
+  };
+  for (let i = 0; i < tokens.length;) {
+    const command = tokens[i++];
+    if (command === 'Z') {
+      if (!points || points.length < 3) throw new Error('Invalid icon polygon');
+      result.push(points);
+      points = null;
+      continue;
+    }
+    if (command === 'M') {
+      if (points) throw new Error('Icon polygon must close before a new one starts');
+      points = [];
+    }
+    if (!points || !['M', 'L', 'H'].includes(command)) throw new Error('Unsupported icon path');
+    x = coordinate(tokens[i++]);
+    if (command !== 'H') y = coordinate(tokens[i++]);
+    points.push([x, y]);
   }
-
-  // Smooth crimson gradient: bright #E53935 at top-left -> deep #B71C1C at bottom-right
-  const gradT = clamp((nx * 0.35 + ny * 0.65 + 0.9) / 1.8, 0, 1);
-  let r = 229 * (1 - gradT) + 178 * gradT; // #E53935 -> #B21B1B
-  let g = 57 * (1 - gradT) + 24 * gradT;
-  let b = 53 * (1 - gradT) + 28 * gradT;
-
-  // Subtle Obsidian inner rim shadow & top highlight sheen (smooth vertical blend)
-  const edgeDist = -dBg;
-  if (edgeDist < 0.07) {
-    const rimT = 1 - edgeDist / 0.07;
-    const smoothRim = rimT * rimT;
-    const topWeight = clamp((-ny + 0.2) / 1.1, 0, 1);
-    const botWeight = clamp((ny + 0.1) / 1.0, 0, 1);
-    // Smooth top specular highlight
-    r += 28 * smoothRim * topWeight * 0.6;
-    g += 24 * smoothRim * topWeight * 0.45;
-    b += 24 * smoothRim * topWeight * 0.45;
-    // Smooth bottom cinema depth
-    const shade = 1 - 0.24 * smoothRim * botWeight;
-    r *= shade;
-    g *= shade;
-    b *= shade;
-  }
-
-  // Subtle drop shadow behind the "A"
-  const dShadow = sdLetterA(nx, ny - 0.055);
-  if (dShadow < 0.08) {
-    const shadowAlpha = clamp(1 - (dShadow + 0.02) / 0.10, 0, 1) * 0.28;
-    r *= 1 - shadowAlpha;
-    g *= 1 - shadowAlpha;
-    b *= 1 - shadowAlpha;
-  }
-
-  // Crisp pure white "A"
-  const dLetter = sdLetterA(nx, ny);
-  if (dLetter <= 0.0) {
-    return [250, 250, 250, 255];
-  }
-
-  return [
-    clamp(Math.round(r), 0, 255),
-    clamp(Math.round(g), 0, 255),
-    clamp(Math.round(b), 0, 255),
-    255,
-  ];
+  if (points || result.length !== 2) throw new Error('Unexpected shape of the website A mark');
+  return result;
 }
 
-function renderIconRgba(size) {
+function isGlyph(x, y) {
+  // The cutout lies in the opposite-oriented polygon in the source SVG.
+  let inside = false;
+  for (const polygon of paths) {
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const [x0, y0] = polygon[i], [x1, y1] = polygon[j];
+      if ((y0 > y) !== (y1 > y) && x < (x1 - x0) * (y - y0) / (y1 - y0) + x0) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function backgroundAt(x, y, silhouette) {
+  if (silhouette === 'foreground') return false;
+  if (silhouette === 'round') return (x - 32) ** 2 + (y - 32) ** 2 <= 32 ** 2;
+  const dx = Math.max(radius - x, x - (64 - radius), 0);
+  const dy = Math.max(radius - y, y - (64 - radius), 0);
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+function renderIconRgba(size, silhouette = 'site') {
   const rgba = Buffer.alloc(size * size * 4);
-  // 4x4 supersampling for razor-sharp anti-aliased edges at every icon size
-  const samples = 4;
-  const invSamples = 1 / (samples * samples);
-
+  // 4x4 box supersampling with straight-alpha edge colors.
+  const steps = 4;
+  const scale = 64 / size;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      let accR = 0;
-      let accG = 0;
-      let accB = 0;
-      let accA = 0;
-
-      for (let sy = 0; sy < samples; sy++) {
-        for (let sx = 0; sx < samples; sx++) {
-          const px = x + (sx + 0.5) / samples;
-          const py = y + (sy + 0.5) / samples;
-          const nx = (px / size) * 2 - 1;
-          const ny = (py / size) * 2 - 1;
-          const [sr, sg, sb, sa] = sampleIconPixel(nx, ny);
-          const w = sa / 255;
-          accR += sr * w;
-          accG += sg * w;
-          accB += sb * w;
-          accA += sa;
+      let redCount = 0, whiteCount = 0;
+      for (let sy = 0; sy < steps; sy++) {
+        const py = (y + (sy + 0.5) / steps) * scale;
+        for (let sx = 0; sx < steps; sx++) {
+          const px = (x + (sx + 0.5) / steps) * scale;
+          if (isGlyph(px, py)) whiteCount++;
+          else if (backgroundAt(px, py, silhouette)) redCount++;
         }
       }
-
-      const avgA = accA * invSamples;
-      const idx = (y * size + x) * 4;
-      if (avgA > 0.5) {
-        const totalW = accA / 255;
-        rgba[idx] = clamp(Math.round(accR / totalW), 0, 255);
-        rgba[idx + 1] = clamp(Math.round(accG / totalW), 0, 255);
-        rgba[idx + 2] = clamp(Math.round(accB / totalW), 0, 255);
-        rgba[idx + 3] = clamp(Math.round(avgA), 0, 255);
-      } else {
-        rgba[idx] = 0;
-        rgba[idx + 1] = 0;
-        rgba[idx + 2] = 0;
-        rgba[idx + 3] = 0;
-      }
+      const count = redCount + whiteCount;
+      if (!count) continue;
+      const offset = (y * size + x) * 4;
+      for (let c = 0; c < 3; c++) rgba[offset + c] = Math.round((red[c] * redCount + white[c] * whiteCount) / count);
+      rgba[offset + 3] = Math.round(count * 255 / (steps * steps));
     }
   }
   return rgba;
 }
+
+const png = (size, silhouette) => encodePng(size, size, renderIconRgba(size, silhouette));
 
 /**
  * Encodes a valid Windows ICO container with PNG-compressed frames.
@@ -268,50 +211,59 @@ function encodeIcns(chunks) {
   return Buffer.concat([header, ...encodedChunks]);
 }
 
-function main() {
-  fs.mkdirSync(iconsDir, { recursive: true });
+function write(relative, data, root) {
+  const out = path.join(root, relative);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, data);
+  console.log(`Generated ${path.relative(process.cwd(), out)}`);
+}
 
-  const sizes = [16, 24, 32, 48, 64, 128, 256, 512];
-  const pngBySize = new Map();
+function desktop() {
+  const pngBySize = new Map([16, 24, 32, 48, 64, 128, 256, 512, 1024].map((size) => [size, png(size)]));
+  const icns = [
+    ['icp4', 16], ['icp5', 32], ['icp6', 64], ['ic07', 128], ['ic08', 256],
+    ['ic09', 512], ['ic10', 1024], ['ic11', 32], ['ic12', 64], ['ic13', 256], ['ic14', 512],
+  ].map(([type, size]) => ({ type, png: pngBySize.get(size) }));
+  write('32x32.png', pngBySize.get(32), iconsDir);
+  write('128x128.png', pngBySize.get(128), iconsDir);
+  write('128x128@2x.png', pngBySize.get(256), iconsDir);
+  write('icon.png', pngBySize.get(512), iconsDir);
+  write('icon.ico', encodeIco([32, 16, 24, 48, 64, 128, 256].map((size) => ({
+    size, png: pngBySize.get(size),
+  }))), iconsDir);
+  write('icon.icns', encodeIcns(icns), iconsDir);
+}
 
-  for (const size of sizes) {
-    const rgba = renderIconRgba(size);
-    pngBySize.set(size, encodePng(size, size, rgba));
+function android() {
+  const main = path.join(tauriDir, 'gen/android/app/src/main');
+  const manifest = path.join(main, 'AndroidManifest.xml');
+  // Run after Android init, and fail if its launcher resource name changes.
+  if (!fs.existsSync(manifest) || !/android:icon\s*=\s*"@mipmap\/ic_launcher"/.test(fs.readFileSync(manifest, 'utf8'))) {
+    throw new Error('Run tauri android init first; expected @mipmap/ic_launcher in the app manifest');
   }
-
-  const outputs = [
-    ['32x32.png', pngBySize.get(32)],
-    ['128x128.png', pngBySize.get(128)],
-    ['128x128@2x.png', pngBySize.get(256)],
-    ['icon.png', pngBySize.get(512)],
-    [
-      'icon.ico',
-      encodeIco([
-        // Tauri expects 32x32 as entry 0 for crisp runtime window icons
-        { size: 32, png: pngBySize.get(32) },
-        { size: 16, png: pngBySize.get(16) },
-        { size: 24, png: pngBySize.get(24) },
-        { size: 48, png: pngBySize.get(48) },
-        { size: 64, png: pngBySize.get(64) },
-        { size: 128, png: pngBySize.get(128) },
-        { size: 256, png: pngBySize.get(256) },
-      ]),
-    ],
-    [
-      'icon.icns',
-      encodeIcns([
-        { type: 'ic07', png: pngBySize.get(128) },
-        { type: 'ic08', png: pngBySize.get(256) },
-        { type: 'ic09', png: pngBySize.get(512) },
-      ]),
-    ],
-  ];
-
-  for (const [filename, buf] of outputs) {
-    const outPath = path.join(iconsDir, filename);
-    fs.writeFileSync(outPath, buf);
-    console.log(`Generated ${path.relative(process.cwd(), outPath)} (${buf.length} bytes)`);
+  const res = path.join(main, 'res');
+  const densities = [['mdpi', 48, 108], ['hdpi', 72, 162], ['xhdpi', 96, 216], ['xxhdpi', 144, 324], ['xxxhdpi', 192, 432]];
+  for (const [density, legacy, layer] of densities) {
+    const folder = 'mipmap-' + density;
+    write(folder + '/ic_launcher.png', png(legacy), res);
+    write(folder + '/ic_launcher_round.png', png(legacy, 'round'), res);
+    write(folder + '/ic_launcher_foreground.png', png(layer, 'foreground'), res);
+  }
+  write('values/anirev_launcher.xml', `<?xml version="1.0" encoding="utf-8"?>
+<resources><color name="anirev_launcher_red">${rect[2]}</color></resources>
+`, res);
+  for (const qualifier of ['v26', 'v33']) {
+    const themed = qualifier === 'v33' ? '\n  <monochrome android:drawable="@mipmap/ic_launcher_foreground"/>' : '';
+    const resource = `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/anirev_launcher_red"/>
+  <foreground android:drawable="@mipmap/ic_launcher_foreground"/>${themed}
+</adaptive-icon>
+`;
+    for (const name of ['ic_launcher', 'ic_launcher_round']) write(`mipmap-anydpi-${qualifier}/${name}.xml`, resource, res);
   }
 }
 
-main();
+if (process.argv.length === 2) desktop();
+else if (process.argv.length === 3 && process.argv[2] === '--android') android();
+else throw new Error('Usage: generate-icons.mjs [--android]');
