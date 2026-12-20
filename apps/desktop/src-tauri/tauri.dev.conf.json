@@ -1,0 +1,31 @@
+{
+  "app": {
+    "security": {
+      "devCsp": null,
+      "capabilities": [
+        "default",
+        "desktop",
+        "launcher-health",
+        {
+          "identifier": "anirev-development-bridge",
+          "description": "Selected with npm run dev only; never used in release bundling.",
+          "windows": [
+            "main"
+          ],
+          "local": false,
+          "remote": {
+            "urls": [
+              "http://localhost:3000/*",
+              "http://127.0.0.1:3000/*"
+            ]
+          },
+          "permissions": [
+            "allow-anirev-commands",
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+          ]
+        }
+      ]
+    }
+  }
+}

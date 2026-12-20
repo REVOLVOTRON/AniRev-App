@@ -1,23 +1,25 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability.json",
   "identifier": "desktop",
-  "description": "Desktop-only updater and process capabilities for AniRev main window",
-  "platforms": ["linux", "macOS", "windows"],
-  "windows": ["main"],
+  "description": "Tray event subscriptions and app-owned update invocation on the official desktop origin",
+  "platforms": [
+    "linux",
+    "macOS",
+    "windows"
+  ],
+  "windows": [
+    "main"
+  ],
   "remote": {
     "urls": [
       "https://anirev.online/*",
-      "https://anirev.online",
-      "https://anirev.el-revolv.bond/*",
-      "https://anirev.el-revolv.bond",
-      "https://anirev.el-revolv.duckdns.org/*",
-      "https://anirev.el-revolv.duckdns.org",
-      "http://localhost:3000/*",
-      "http://127.0.0.1:3000/*"
+      "https://anirev.online"
     ]
   },
   "permissions": [
-    "updater:default",
-    "process:default"
-  ]
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-anirev-install-update"
+  ],
+  "local": false
 }

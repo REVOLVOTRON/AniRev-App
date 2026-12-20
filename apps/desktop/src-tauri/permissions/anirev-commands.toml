@@ -1,6 +1,6 @@
 [[permission]]
 identifier = "allow-anirev-commands"
-description = "Allow AniRev web UI on local and trusted remote origins to invoke AniRev client commands."
+description = "App-specific commands for the production AniRev web bridge."
 commands.allow = [
   "set_discord_presence",
   "clear_discord_presence",
@@ -11,9 +11,13 @@ commands.allow = [
   "test_discord_rpc",
   "get_app_version",
   "check_for_updates",
-  "install_update",
   "torrent_engine_status",
   "torrent_add_magnet",
   "torrent_list",
   "torrent_remove"
 ]
+
+[[permission]]
+identifier = "allow-anirev-install-update"
+description = "Use the app-owned signature-verified desktop updater."
+commands.allow = ["install_update"]

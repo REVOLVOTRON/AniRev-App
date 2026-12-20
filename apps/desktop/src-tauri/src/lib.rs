@@ -6,6 +6,8 @@ mod launcher_health;
 #[cfg(desktop)]
 mod companion;
 #[cfg(desktop)]
+mod presence_auth;
+#[cfg(desktop)]
 mod discord;
 #[cfg(desktop)]
 mod tray;
@@ -140,8 +142,7 @@ fn configure_companion_sync(
     server_url: String,
     token: Option<String>,
 ) -> Result<(), String> {
-    state.companion.configure(server_url, token);
-    Ok(())
+    state.companion.configure(server_url, token)
 }
 
 #[cfg(not(desktop))]
@@ -173,6 +174,7 @@ fn get_desktop_status(state: State<'_, DesktopAppState>) -> Result<DesktopStatus
         discord_current_activity: diag.current_activity,
         always_on_top: state.always_on_top.load(Ordering::SeqCst),
         companion_connected: state.companion.is_connected(),
+        presence_header_auth: true,
     })
 }
 
@@ -187,6 +189,7 @@ fn get_desktop_status() -> Result<DesktopStatus, String> {
         discord_current_activity: None,
         always_on_top: false,
         companion_connected: false,
+        presence_header_auth: false,
     })
 }
 
@@ -207,6 +210,7 @@ fn test_discord_rpc(state: State<'_, DesktopAppState>) -> Result<DesktopStatus, 
         discord_current_activity: diag.current_activity,
         always_on_top: state.always_on_top.load(Ordering::SeqCst),
         companion_connected: state.companion.is_connected(),
+        presence_header_auth: true,
     })
 }
 
@@ -300,7 +304,6 @@ pub fn run() {
 
     #[cfg(desktop)]
     let builder = builder
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
@@ -336,7 +339,7 @@ pub fn run() {
             let startup_discord = {
                 let state = DesktopAppState::new();
                 if let Ok(app_data_dir) = app.path().app_data_dir() {
-                    state.companion.init_storage(app_data_dir);
+                    companion::remove_legacy_credentials(&app_data_dir);
                 }
                 let startup_discord = Arc::clone(&state.discord);
                 app.manage(state);

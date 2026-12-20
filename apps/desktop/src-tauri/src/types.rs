@@ -35,6 +35,7 @@ pub struct DesktopStatus {
     pub discord_current_activity: Option<String>,
     pub always_on_top: bool,
     pub companion_connected: bool,
+    pub presence_header_auth: bool,
 }
 
 /// Snapshot returned by `check_for_updates` to the AniRev web UI.
@@ -83,16 +84,6 @@ pub struct TorrentEngineStatus {
     pub mode: String,
     pub http_base_url: Option<String>,
     pub active_torrents: usize,
-}
-
-/// Persisted Companion Discord RPC sync configuration (`<app_data_dir>/companion.json`).
-#[cfg(desktop)]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CompanionConfig {
-    pub server_url: String,
-    #[serde(default)]
-    pub token: Option<String>,
 }
 
 /// Mirrors `@anirev/shared` `NowPlayingState` pushed over `/ws/presence`.

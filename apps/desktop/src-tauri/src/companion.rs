@@ -1,23 +1,36 @@
 use crate::discord::DiscordManager;
-use crate::types::{CompanionConfig, DiscordPresenceInput, PresenceWsEvent};
+use crate::presence_auth::build_presence_request;
+use crate::types::{DiscordPresenceInput, PresenceWsEvent};
 use futures_util::{SinkExt, StreamExt};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio_tungstenite::connect_async;
-use tokio_tungstenite::tungstenite::Message;
-use url::Url;
+use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
-const DEFAULT_SERVER_URL: &str = "https://anirev.online";
-const CONFIG_FILENAME: &str = "companion.json";
+const LEGACY_CONFIG_FILENAME: &str = "companion.json";
+
+#[derive(Clone, PartialEq, Eq)]
+struct CompanionConfig {
+    server_url: String,
+    ticket: String,
+}
+
+/// Erase pre-ticket credentials after an upgrade without loading them.
+pub(crate) fn remove_legacy_credentials(app_data_dir: &Path) {
+    if let Err(err) = fs::remove_file(app_data_dir.join(LEGACY_CONFIG_FILENAME)) {
+        if err.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("AniRev could not remove old companion settings; delete the obsolete companion.json file");
+        }
+    }
+}
 
 pub struct CompanionHandle {
     config_tx: watch::Sender<Option<CompanionConfig>>,
     connected: Arc<AtomicBool>,
-    config_path: Mutex<Option<PathBuf>>,
 }
 
 impl CompanionHandle {
@@ -33,40 +46,26 @@ impl CompanionHandle {
         Self {
             config_tx,
             connected,
-            config_path: Mutex::new(None),
         }
     }
 
-    pub fn init_storage(&self, app_data_dir: PathBuf) {
-        let path = app_data_dir.join(CONFIG_FILENAME);
-        if let Ok(mut guard) = self.config_path.lock() {
-            *guard = Some(path.clone());
-        }
-
-        if let Some(saved) = load_config(&path) {
-            let _ = self.config_tx.send(Some(saved));
-        }
-    }
-
-    pub fn configure(&self, server_url: String, token: Option<String>) {
-        let normalized_url = normalize_server_url(&server_url);
-        let clean_token = token
-            .map(|t| t.trim().to_string())
-            .filter(|t| !t.is_empty());
-
-        let cfg = CompanionConfig {
-            server_url: normalized_url,
-            token: clean_token,
+    pub fn configure(&self, server_url: String, token: Option<String>) -> Result<(), String> {
+        let Some(ticket) = token else {
+            self.stop();
+            return Ok(());
         };
-
-        if let Ok(guard) = self.config_path.lock() {
-            if let Some(path) = guard.as_ref() {
-                save_config(path, &cfg);
-            }
+        if build_presence_request(&server_url, &ticket).is_none() {
+            return Err("Invalid AniRev companion endpoint or scoped credential".into());
         }
-
-        let next = if cfg.token.is_some() { Some(cfg) } else { None };
-        let _ = self.config_tx.send(next);
+        let next = Some(CompanionConfig { server_url, ticket });
+        self.config_tx.send_if_modified(|current| {
+            if *current == next {
+                return false;
+            }
+            *current = next;
+            true
+        });
+        Ok(())
     }
 
     pub fn is_connected(&self) -> bool {
@@ -97,16 +96,7 @@ async fn run_companion_loop(
             continue;
         };
 
-        let Some(token) = cfg.token.as_deref().filter(|t| !t.is_empty()) else {
-            connected.store(false, Ordering::SeqCst);
-            backoff_secs = 2;
-            if config_rx.changed().await.is_err() {
-                break;
-            }
-            continue;
-        };
-
-        let Some(ws_url) = build_presence_ws_url(&cfg.server_url, token) else {
+        let Some(request) = build_presence_request(&cfg.server_url, &cfg.ticket) else {
             connected.store(false, Ordering::SeqCst);
             if config_rx.changed().await.is_err() {
                 break;
@@ -116,16 +106,17 @@ async fn run_companion_loop(
 
         let connect_outcome = tokio::select! {
             changed = config_rx.changed() => {
+                let changed: Result<(), tokio::sync::watch::error::RecvError> = changed;
                 if changed.is_err() {
                     break;
                 }
                 backoff_secs = 2;
                 continue;
             }
-            res = connect_async(ws_url.as_str()) => res,
+            res = connect_async(request) => res,
         };
 
-        match connect_outcome {
+        let spent = match connect_outcome {
             Ok((mut ws_stream, _)) => {
                 connected.store(true, Ordering::SeqCst);
                 backoff_secs = 2;
@@ -137,6 +128,7 @@ async fn run_companion_loop(
                 loop {
                     tokio::select! {
                         changed = config_rx.changed() => {
+                            let changed: Result<(), tokio::sync::watch::error::RecvError> = changed;
                             let _ = ws_stream.close(None).await;
                             connected.store(false, Ordering::SeqCst);
                             if changed.is_err() {
@@ -172,10 +164,22 @@ async fn run_companion_loop(
                 }
 
                 connected.store(false, Ordering::SeqCst);
+                true
             }
-            Err(_) => {
+            Err(error) => {
                 connected.store(false, Ordering::SeqCst);
+                matches!(error, WebSocketError::Http(response)
+                    if matches!(response.status().as_u16(), 401 | 403))
             }
+        };
+        if spent {
+            // A successful handshake consumes the ticket. Wait for the WebView
+            // to furnish a new one instead of replaying a spent credential.
+            let awaiting_refresh = config_rx.borrow().as_ref() == Some(&cfg);
+            if awaiting_refresh && config_rx.changed().await.is_err() {
+                break;
+            }
+            continue;
         }
 
         // Exponential backoff (2s -> 4s -> 8s -> 16s -> 30s), interrupted immediately by config updates.
@@ -184,6 +188,7 @@ async fn run_companion_loop(
 
         tokio::select! {
             changed = config_rx.changed() => {
+                let changed: Result<(), tokio::sync::watch::error::RecvError> = changed;
                 if changed.is_err() {
                     break;
                 }
@@ -209,65 +214,5 @@ fn handle_presence_message(raw_text: &str, discord: &Arc<Mutex<DiscordManager>>)
             }
             None => guard.clear_companion_presence(),
         }
-    }
-}
-
-fn normalize_server_url(raw: &str) -> String {
-    let trimmed = raw.trim().trim_end_matches('/');
-    if matches!(
-        trimmed,
-        "" | "https://anirev.el-revolv.bond" | "https://anirev.el-revolv.duckdns.org"
-    ) {
-        return DEFAULT_SERVER_URL.to_string();
-    }
-    if trimmed.starts_with("http://")
-        || trimmed.starts_with("https://")
-        || trimmed.starts_with("ws://")
-        || trimmed.starts_with("wss://")
-    {
-        trimmed.to_string()
-    } else {
-        format!("https://{trimmed}")
-    }
-}
-
-fn build_presence_ws_url(server_url: &str, token: &str) -> Option<String> {
-    let normalized = normalize_server_url(server_url);
-    let mut parsed = Url::parse(&normalized).ok()?;
-
-    let ws_scheme = match parsed.scheme() {
-        "https" | "wss" => "wss",
-        "http" | "ws" => "ws",
-        _ => return None,
-    };
-
-    parsed.set_scheme(ws_scheme).ok()?;
-    parsed.set_path("/ws/presence");
-    parsed.set_fragment(None);
-    {
-        let mut pairs = parsed.query_pairs_mut();
-        pairs.clear();
-        pairs.append_pair("token", token);
-    }
-
-    Some(parsed.into())
-}
-
-fn load_config(path: &Path) -> Option<CompanionConfig> {
-    let content = fs::read_to_string(path).ok()?;
-    let cfg: CompanionConfig = serde_json::from_str(&content).ok()?;
-    cfg.token
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())?;
-    Some(cfg)
-}
-
-fn save_config(path: &Path, cfg: &CompanionConfig) {
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    if let Ok(serialized) = serde_json::to_string_pretty(cfg) {
-        let _ = fs::write(path, serialized);
     }
 }

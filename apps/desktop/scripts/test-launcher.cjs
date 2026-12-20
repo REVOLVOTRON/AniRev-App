@@ -5,7 +5,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const html = fs.readFileSync(path.join(__dirname, '../dist/index.html'), 'utf8');
-const script = html.match(/<script>([\s\S]+?)<\/script>/)[1];
+assert.ok(html.includes('src="./launcher.js"'));
+const script = fs.readFileSync(path.join(__dirname, '../dist/launcher.js'), 'utf8');
 const DEFAULT = 'https://anirev.online';
 const HEALTH = { ok: true, service: 'anirev-api', timestamp: '2026-12-20T03:53:49.076Z' };
 

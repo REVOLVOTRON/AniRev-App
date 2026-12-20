@@ -1,27 +1,18 @@
 {
   "$schema": "https://schema.tauri.app/config/2/capability.json",
   "identifier": "default",
-  "description": "Default capabilities for AniRev main window across bundled launcher and production web app",
-  "windows": ["main"],
+  "description": "Minimum AniRev bridge for the official HTTPS app origin only",
+  "windows": [
+    "main"
+  ],
   "remote": {
     "urls": [
       "https://anirev.online/*",
-      "https://anirev.online",
-      "https://anirev.el-revolv.bond/*",
-      "https://anirev.el-revolv.bond",
-      "https://anirev.el-revolv.duckdns.org/*",
-      "https://anirev.el-revolv.duckdns.org",
-      "http://localhost:3000/*",
-      "http://127.0.0.1:3000/*"
+      "https://anirev.online"
     ]
   },
   "permissions": [
-    "core:default",
-    "core:window:allow-set-always-on-top",
-    "core:window:allow-set-title",
-    "core:window:allow-show",
-    "core:window:allow-hide",
-    "core:window:allow-set-focus",
     "allow-anirev-commands"
-  ]
+  ],
+  "local": false
 }
