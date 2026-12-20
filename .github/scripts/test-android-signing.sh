@@ -24,6 +24,7 @@ cat > "$work/bin/aapt" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 [[ "$1" == dump && "$2" == badging ]]
+printf "package: name='%s' versionCode='4007'\n" "${MOCK_PACKAGE:-dev.anirev.desktop}"
 printf 'native-code: %s\n' "${MOCK_ABIS:-"'arm64-v8a'"}"
 STUB
 
@@ -82,6 +83,13 @@ expect_failure() {
   [[ ! -e "$signed_apk" ]]
 }
 
+assert_no_sign_attempt() {
+  if grep -Fq 'apksigner sign' "$MOCK_CALLS"; then
+    printf '%s\n' 'Signing ran before the release gate passed.' >&2
+    exit 1
+  fi
+}
+
 for field in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS \
   ANDROID_KEY_PASSWORD ANDROID_SIGNING_CERT_SHA256; do
   expect_failure "$field must be configured" env -u "$field" bash "$signer" --check-config
@@ -92,14 +100,18 @@ expect_failure 'not valid base64' env ANDROID_KEYSTORE_BASE64='!' bash "$signer"
 expect_failure 'could not export configured alias certificate' env MOCK_BAD_KEYSTORE=1 bash "$signer" --check-config
 expect_failure 'does not match the pinned release signer' env ANDROID_SIGNING_CERT_SHA256="$other_pin" bash "$signer" --check-config
 bash "$signer" --check-config
-! grep -Fq 'apksigner sign' "$MOCK_CALLS"
+assert_no_sign_attempt
 
+mv -- "$raw_apk" "$work/stashed-raw.apk"
+expect_failure 'exactly one Gradle release APK' bash "$signer" --sign "$apk_dir" "$signed_apk"
+mv -- "$work/stashed-raw.apk" "$raw_apk"
 cp -- "$raw_apk" "$apk_dir/arm64/release/second-release.apk"
 expect_failure 'exactly one Gradle release APK' bash "$signer" --sign "$apk_dir" "$signed_apk"
 rm -- "$apk_dir/arm64/release/second-release.apk"
+expect_failure 'release APK package ID is not dev.anirev.desktop' env MOCK_PACKAGE='dev.anirev.unexpected' bash "$signer" --sign "$apk_dir" "$signed_apk"
 expect_failure 'only arm64-v8a native code' env MOCK_ABIS="'x86_64'" bash "$signer" --sign "$apk_dir" "$signed_apk"
 expect_failure 'only arm64-v8a native code' env MOCK_ABIS="'arm64-v8a' 'x86_64'" bash "$signer" --sign "$apk_dir" "$signed_apk"
-! grep -Fq 'apksigner sign' "$MOCK_CALLS"
+assert_no_sign_attempt
 expect_failure 'could not sign release APK' env MOCK_BAD_KEY_PASSWORD=1 bash "$signer" --sign "$apk_dir" "$signed_apk"
 expect_failure 'failed signature verification' env MOCK_BAD_APK_SIGNATURE=1 bash "$signer" --sign "$apk_dir" "$signed_apk"
 expect_failure 'exactly one signer matching' env MOCK_SIGNER_PIN="$other_pin" bash "$signer" --sign "$apk_dir" "$signed_apk"

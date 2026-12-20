@@ -57,6 +57,8 @@ raw_apk="${candidates[0]}"
 if ! aapt dump badging "$raw_apk" > "$tmp/badging" 2>/dev/null; then
   die 'could not read release APK metadata'
 fi
+package_field=$(awk '/^package: / { print $2 }' "$tmp/badging")
+[[ "$package_field" == "name='dev.anirev.desktop'" ]] || die 'release APK package ID is not dev.anirev.desktop'
 abis=$(awk '/^native-code:/ { if (NF != 2) exit 1; print $2 }' "$tmp/badging") ||
   die 'expected release APK with only arm64-v8a native code'
 [[ "$abis" == "'arm64-v8a'" ]] || die 'expected release APK with only arm64-v8a native code'
