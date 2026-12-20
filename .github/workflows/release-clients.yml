@@ -33,6 +33,7 @@ jobs:
         run: |
           npm ci --prefix apps/desktop --ignore-scripts --no-audit --no-fund
           npm run typecheck --prefix apps/desktop
+          node apps/desktop/scripts/test-release-version.cjs
           npm run test:launcher --prefix apps/desktop
           bash .github/scripts/test-android-signing.sh
       - name: Validate committed Cargo lock
@@ -179,6 +180,7 @@ jobs:
         run: |
           mapfile -d '' -t apks < <(find src-tauri/gen/android/app/build/outputs/apk -type f -path '*/release/*' -name '*.apk' -print0)
           [[ "${#apks[@]}" = 1 ]]
+          aapt dump badging "${apks[0]}" | node scripts/test-release-version.cjs --check-apk
           if apksigner verify "${apks[0]}" >/dev/null 2>&1; then
             echo "Refusing an unexpectedly already-signed APK" >&2
             exit 1
