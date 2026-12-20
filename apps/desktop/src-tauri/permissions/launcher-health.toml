@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-launcher-health"
+description = "Permit only the local bundled launcher to check its selected AniRev server's health."
+commands.allow = ["probe_launcher_health"]
