@@ -97,7 +97,7 @@
 | **Android (ARM64)** | `AniRev-android-arm64.apk` | **[Скачать APK](https://github.com/REVOLVOTRON/AniRev-App/releases/latest/download/AniRev-android-arm64.apk)** |
 | **Браузер (Web / PWA)** | Без установки | **[Открыть anirev.online](https://anirev.online)** |
 
-Android требует чистую установку, если подпись APK отличается от подписи установленной версии. Перед переустановкой сохраните нужные локальные данные.
+Android не установит APK поверх предыдущей версии, если подписи несовместимы. У APK `v0.4.6` и `v0.4.7` разные сертификаты. Не удаляйте установленное приложение без резервной копии или экспорта нужных локальных данных. [Инструкция для выпуска Android](docs/android-release-signing.md).
 
 ---
 

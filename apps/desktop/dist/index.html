@@ -283,16 +283,23 @@
         const resetBtn = document.getElementById('resetBtn');
         const toggleConfigBtn = document.getElementById('toggleConfigBtn');
 
-        let activeAttempt = 0;
+        let activeAttempt = null;
+        let resumeUrl = null;
 
         function normalizeUrl(raw) {
           const trimmed = String(raw || '').trim();
           if (!trimmed) return DEFAULT_SERVER_URL;
+          if (trimmed.length > 2048 || (trimmed.includes('://') && !/^https?:\/\//i.test(trimmed))) {
+            return null;
+          }
           const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed;
           try {
             const parsed = new URL(withProto);
-            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-              return DEFAULT_SERVER_URL;
+            if (
+              (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+              parsed.username || parsed.password || parsed.search || parsed.hash
+            ) {
+              return null;
             }
             return parsed.origin + parsed.pathname.replace(/\/+$/, '');
           } catch {
@@ -335,32 +342,73 @@
           errorBanner.style.display = 'none';
         }
 
-        async function probeServer(url) {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-          try {
-            // no-cors allows reaching the live origin cleanly from tauri://localhost
-            await fetch(url + '/health', {
-              method: 'GET',
-              mode: 'no-cors',
-              cache: 'no-store',
-              signal: controller.signal,
-            });
-            return true;
-          } catch {
-            return false;
-          } finally {
-            clearTimeout(timer);
+        function isHealthDocument(data) {
+          return Boolean(
+            data && data.ok === true && data.service === 'anirev-api' &&
+            typeof data.timestamp === 'string' &&
+            /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(data.timestamp)
+          );
+        }
+
+        async function requestHealth(url, signal) {
+          const nativeApi = window.__TAURI_INTERNALS__;
+          if (typeof nativeApi?.invoke === 'function') {
+            // The bundled WebView uses the local-only native command: opaque
+            // browser responses cannot prove that the server is healthy.
+            return await nativeApi.invoke('probe_launcher_health', { serverUrl: url }) === true;
           }
+
+          const response = await fetch(url + '/health', {
+            method: 'GET',
+            mode: 'cors',
+            cache: 'no-store',
+            credentials: 'omit',
+            redirect: 'error',
+            headers: { Accept: 'application/json' },
+            signal,
+          });
+          return (
+            response.status === 200 && response.type !== 'opaque' &&
+            response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json' &&
+            isHealthDocument(await response.json())
+          );
+        }
+
+        function probeServer(url, signal) {
+          return new Promise((resolve) => {
+            const finish = (healthy) => {
+              signal.removeEventListener('abort', onAbort);
+              resolve(healthy);
+            };
+            const onAbort = () => finish(false);
+            if (signal.aborted) {
+              finish(false);
+              return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+            requestHealth(url, signal).then(finish, () => finish(false));
+          });
+        }
+
+        function cancelAttempt() {
+          const attempt = activeAttempt;
+          activeAttempt = null;
+          attempt?.controller.abort();
         }
 
         async function connectTo(url) {
-          const attemptId = ++activeAttempt;
+          cancelAttempt();
+          resumeUrl = null;
+          const attempt = { url, controller: new AbortController() };
+          activeAttempt = attempt;
           serverInput.value = url;
           showConnecting(url);
 
-          const reachable = await probeServer(url);
-          if (attemptId !== activeAttempt) return;
+          const timeout = setTimeout(() => attempt.controller.abort(), PROBE_TIMEOUT_MS);
+          const reachable = await probeServer(url, attempt.controller.signal);
+          clearTimeout(timeout);
+          if (activeAttempt !== attempt) return;
+          activeAttempt = null;
 
           if (reachable) {
             statusText.textContent = 'Открываем AniRev…';
@@ -376,11 +424,23 @@
         }
 
         toggleConfigBtn.addEventListener('click', function () {
-          activeAttempt++;
-          offlineBox.classList.toggle('visible');
           if (offlineBox.classList.contains('visible')) {
-            serverInput.focus();
+            offlineBox.classList.remove('visible');
+            if (resumeUrl) connectTo(resumeUrl);
+            return;
           }
+
+          if (activeAttempt) {
+            // Pause automatic navigation while the user is editing. Closing
+            // settings resumes the same committed URL, not unsaved field text.
+            resumeUrl = activeAttempt.url;
+            cancelAttempt();
+            const spinner = loadingState.querySelector('.spinner');
+            if (spinner) spinner.style.display = 'none';
+            statusText.textContent = 'Настройка подключения к серверу';
+          }
+          offlineBox.classList.add('visible');
+          serverInput.focus();
         });
 
         retryBtn.addEventListener('click', function () {

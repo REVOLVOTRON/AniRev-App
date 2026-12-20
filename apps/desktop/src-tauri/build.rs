@@ -9,6 +9,7 @@ fn main() {
                 "configure_companion_sync",
                 "get_desktop_status",
                 "test_discord_rpc",
+                "probe_launcher_health",
                 "get_app_version",
                 "check_for_updates",
                 "install_update",
