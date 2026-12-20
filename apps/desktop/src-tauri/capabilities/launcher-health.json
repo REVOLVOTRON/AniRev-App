@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2/capability.json",
+  "identifier": "launcher-health",
+  "description": "Health probe for the bundled AniRev launcher only",
+  "local": true,
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-launcher-health"
+  ]
+}

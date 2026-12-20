@@ -1,6 +1,7 @@
 mod torrent;
 mod types;
 mod updater;
+mod launcher_health;
 
 #[cfg(desktop)]
 mod companion;
@@ -216,6 +217,18 @@ fn test_discord_rpc() -> Result<DesktopStatus, String> {
 }
 
 #[tauri::command]
+async fn probe_launcher_health(
+    webview: tauri::WebviewWindow,
+    server_url: String,
+) -> Result<bool, String> {
+    let source = webview.url().map_err(|_| "Invalid launcher origin".to_string())?;
+    if webview.label() != "main" || !launcher_health::is_bundle_launcher(&source) {
+        return Err("Launcher-only command".to_string());
+    }
+    Ok(launcher_health::probe(&server_url).await)
+}
+
+#[tauri::command]
 fn get_app_version() -> String {
     updater::current_version()
 }
@@ -423,6 +436,7 @@ pub fn run() {
             configure_companion_sync,
             get_desktop_status,
             test_discord_rpc,
+            probe_launcher_health,
             get_app_version,
             check_for_updates,
             install_update,
